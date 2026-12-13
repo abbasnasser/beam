@@ -14,10 +14,11 @@ interface MobileNavProps {
   navigation: NavigationKey;
   basePath: string;
   caption?: string;
+  permissions?: readonly string[];
 }
 
 /** Slide-over navigation for screens below the lg breakpoint. */
-export function MobileNav({ navigation, basePath, caption }: MobileNavProps) {
+export function MobileNav({ navigation, basePath, caption, permissions }: MobileNavProps) {
   const [open, setOpen] = useState(false);
 
   return (
@@ -33,7 +34,12 @@ export function MobileNav({ navigation, basePath, caption }: MobileNavProps) {
           <BrandMark caption={caption} />
         </SheetHeader>
         <div className="px-3 py-2">
-          <SidebarNav navigation={navigation} basePath={basePath} onNavigate={() => setOpen(false)} />
+          <SidebarNav
+            navigation={navigation}
+            basePath={basePath}
+            permissions={permissions}
+            onNavigate={() => setOpen(false)}
+          />
         </div>
       </SheetContent>
     </Sheet>

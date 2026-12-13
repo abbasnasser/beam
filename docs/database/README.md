@@ -1,9 +1,7 @@
 # Database documentation
 
-The ShiftPay schema has not been designed yet. The complete ERD, model
-reference, tenant-key strategy, constraints, indexes, soft deletion and
-retention policies, and the Row-Level Security plan are produced in the
-database architecture phase and documented here.
+- [SCHEMA.md](SCHEMA.md): every Phase 1 model, its purpose, constraints, and the deletion and retention policy.
+- Migrations: `prisma/migrations`. Hand-written SQL (CHECK constraints, NULLS NOT DISTINCT unique indexes, the append-only audit trigger) is at the end of each migration file.
+- Seed: `prisma/seed.ts` (permissions, system roles, optional first Super Admin).
 
-Until then `prisma/schema.prisma` contains only the generator and datasource.
-See `docs/architecture/MULTI_TENANCY.md` for the planned tenancy model.
+Workforce, scheduling, attendance and payroll tables are designed in later phases.

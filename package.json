@@ -21,7 +21,10 @@
     "db:studio": "prisma studio",
     "db:check": "tsx scripts/db-check.ts",
     "postinstall": "prisma generate",
-    "check": "npm run typecheck && npm run lint && npm run format:check && npm run test"
+    "check": "npm run typecheck && npm run lint && npm run format:check && npm run test",
+    "db:seed": "prisma db seed",
+    "test:integration": "vitest run --config vitest.integration.config.mts",
+    "test:e2e": "vitest run --config vitest.e2e.config.mts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

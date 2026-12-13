@@ -23,7 +23,7 @@ const eslintConfig = defineConfig([
   },
   {
     // Places that legitimately read process.env or print to the console.
-    files: ["src/config/**", "src/lib/logging/**", "scripts/**", "prisma/**", "*.config.*"],
+    files: ["src/config/**", "src/lib/logging/**", "scripts/**", "prisma/**", "tests/**", "*.config.*"],
     rules: { "no-restricted-properties": "off", "no-console": "off" },
   },
   {

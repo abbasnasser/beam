@@ -10,9 +10,21 @@ export const appConfig = {
   routes: {
     home: "/",
     login: "/login",
+    forgotPassword: "/forgot-password",
+    resetPassword: "/reset-password",
+    /** Post-login landing: lists the caller's workspaces. */
+    workspaces: "/workspaces",
     platform: "/platform",
     workspace: "/workspace",
   },
 } as const;
 
 export type AppConfig = typeof appConfig;
+
+/** Only same-site relative paths are accepted as post-login redirects. */
+export function safeRedirectPath(value: string | null | undefined, fallback: string): string {
+  if (!value || !value.startsWith("/") || value.startsWith("//") || value.startsWith("/\\")) {
+    return fallback;
+  }
+  return value;
+}

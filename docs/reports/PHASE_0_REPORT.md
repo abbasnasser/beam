@@ -114,17 +114,17 @@ Create a role and database (e.g. `CREATE USER shiftpay ...; CREATE DATABASE shif
 
 ## 8. Tests and build results
 
-| Check | Result |
-| ----- | ------ |
-| `npm install` | Passed |
-| `npm run typecheck` (next typegen + tsc, strict) | Passed, 0 errors |
-| `npm run lint` | Passed, 0 problems |
-| `npm run format:check` | Passed |
-| `npm test` (Vitest) | Passed, 6 of 6 (env validation, error mapping, validation helpers) |
-| `npm run build` | Passed; `/`, `/platform`, `/workspace` static, `/api/health` dynamic |
-| `prisma validate` / `prisma generate` | Passed |
-| Production smoke test (`next start`) | `/`, `/platform`, `/workspace` 200; unknown path 404; `/api/health` 503 because no database is configured |
-| `npm run db:check` | **Not run successfully**: no `DATABASE_URL` is configured. A PostgreSQL 17 service is running on this PC, but its credentials are unknown. |
+| Check                                            | Result                                                                                                                                     |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `npm install`                                    | Passed                                                                                                                                     |
+| `npm run typecheck` (next typegen + tsc, strict) | Passed, 0 errors                                                                                                                           |
+| `npm run lint`                                   | Passed, 0 problems                                                                                                                         |
+| `npm run format:check`                           | Passed                                                                                                                                     |
+| `npm test` (Vitest)                              | Passed, 6 of 6 (env validation, error mapping, validation helpers)                                                                         |
+| `npm run build`                                  | Passed; `/`, `/platform`, `/workspace` static, `/api/health` dynamic                                                                       |
+| `prisma validate` / `prisma generate`            | Passed                                                                                                                                     |
+| Production smoke test (`next start`)             | `/`, `/platform`, `/workspace` 200; unknown path 404; `/api/health` 503 because no database is configured                                  |
+| `npm run db:check`                               | **Not run successfully**: no `DATABASE_URL` is configured. A PostgreSQL 17 service is running on this PC, but its credentials are unknown. |
 
 ## 9. Outstanding issues
 

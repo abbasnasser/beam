@@ -7,7 +7,10 @@ import { parseOrThrow, slugSchema } from "@/lib/validation";
 
 describe("environment validation", () => {
   it("accepts a PostgreSQL URL and applies defaults", () => {
-    const env = parseServerEnv({ DATABASE_URL: "postgresql://u:p@localhost:5432/db" });
+    const env = parseServerEnv({
+      DATABASE_URL: "postgresql://u:p@localhost:5432/db",
+      BETTER_AUTH_SECRET: "x".repeat(32),
+    });
     expect(env.NODE_ENV).toBe("development");
     expect(env.APP_URL).toBe("http://localhost:3000");
   });

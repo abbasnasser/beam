@@ -4,12 +4,12 @@
  */
 import "dotenv/config";
 
-import { parseServerEnv } from "../src/config/env.schema";
+import { serverEnvSchema } from "../src/config/env.schema";
 import { createPrismaClient } from "../src/lib/db/create-client";
 import { checkDatabaseHealth } from "../src/lib/db/health";
 
 async function main(): Promise<void> {
-  const env = parseServerEnv(process.env);
+  const env = serverEnvSchema.pick({ DATABASE_URL: true }).parse(process.env);
   const db = createPrismaClient({ connectionString: env.DATABASE_URL });
   try {
     const health = await checkDatabaseHealth(db, (error) => {

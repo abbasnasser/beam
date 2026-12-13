@@ -1,6 +1,6 @@
 # ADR 0002: Authentication approach
 
-- Status: Proposed (to be confirmed at the start of the authentication phase)
+- Status: Accepted (implemented in Phase 1, Better Auth 1.7.30)
 - Date: 2026-12-13
 
 ## Requirements

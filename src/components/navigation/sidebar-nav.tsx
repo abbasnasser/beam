@@ -2,13 +2,15 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { cn } from "@/lib/utils";
 
 import { navigationRegistry, type NavigationKey } from "@/config/navigation";
+import { cn } from "@/lib/utils";
 
 interface SidebarNavProps {
   navigation: NavigationKey;
   basePath: string;
+  /** Caller's permissions, used only to hide links they cannot open. */
+  permissions?: readonly string[];
   onNavigate?: () => void;
 }
 
@@ -16,9 +18,15 @@ function joinPath(basePath: string, segment: string): string {
   return segment ? `${basePath.replace(/\/$/, "")}/${segment}` : basePath;
 }
 
-export function SidebarNav({ navigation, basePath, onNavigate }: SidebarNavProps) {
+export function SidebarNav({ navigation, basePath, permissions = [], onNavigate }: SidebarNavProps) {
   const pathname = usePathname();
-  const sections = navigationRegistry[navigation];
+  const allowed = new Set(permissions);
+  const sections = navigationRegistry[navigation]
+    .map((section) => ({
+      ...section,
+      items: section.items.filter((item) => !item.permission || allowed.has(item.permission)),
+    }))
+    .filter((section) => section.items.length > 0);
 
   return (
     <nav aria-label="Main" className="flex flex-col gap-6">

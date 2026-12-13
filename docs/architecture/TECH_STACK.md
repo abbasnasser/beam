@@ -45,10 +45,11 @@ beta or release-candidate builds.
 | dotenv                 | 18.0.10 | Loads `.env` for Prisma CLI and scripts (Next.js loads it itself for the app).                                                                                 |
 | server-only            | 0.0.1   | Build-time guard against importing server modules into Client Components.                                                                                      |
 
-## Authentication (decision pending implementation)
+## Authentication
 
-No authentication library is installed in Phase 0. The recommendation is
-documented in `docs/decisions/0002-authentication-approach.md`.
+| Library     | Version | Why                                                                                                                                                                                                                     | Alternatives considered                                                                                   |
+| ----------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Better Auth | 1.7.30  | Maintained, TypeScript-first; email/password with scrypt hashing, database sessions, password reset, database-backed rate limiting, origin checks; Prisma adapter; works with Next.js 16. Used for authentication only. | Auth.js (v5 still beta, weak credentials support), Lucia (deprecated), hosted IdPs, custom. See ADR 0002. |
 
 ## Known issues at initialization
 

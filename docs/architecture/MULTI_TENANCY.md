@@ -1,8 +1,10 @@
 # Multi-tenancy
 
-Status: **architecture prepared, not yet enforced.** The data model and the
-enforcement code are delivered in the database architecture and the
-authentication & multi-tenancy phases.
+Status: **application-level isolation implemented (Phase 1)**: tenant
+resolution (`src/lib/tenancy/resolve.ts`), tenant-scoped data access
+(`tenantDb`), server-side permission checks, and tests for each rule in
+`tests/integration` and `tests/e2e`. PostgreSQL RLS policies are still to
+come; `withTenantTransaction` already sets the setting they will read.
 
 ## Tenant isolation requirements
 
