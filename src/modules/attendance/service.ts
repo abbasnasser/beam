@@ -136,14 +136,14 @@ export async function processAttendanceJob(
   jobId: string,
   provider: AttendanceAIProvider,
 ): Promise<{ status: "COMPLETED" | "FAILED"; error: string | null }> {
-  const job = await db.attendanceAIJob.findFirst({ where: { id: jobId, status: "QUEUED" } });
-  if (!job) return { status: "FAILED", error: "Job is not queued." };
-  const orgId = job.organizationId;
-  await db.attendanceAIJob.update({
-    where: { id: jobId },
+  // Atomic claim: only one worker can move a job from QUEUED to PROCESSING.
+  const claimed = await db.attendanceAIJob.updateMany({
+    where: { id: jobId, status: "QUEUED" },
     data: { status: "PROCESSING", attempts: { increment: 1 }, startedAt: new Date() },
   });
-
+  if (claimed.count === 0) return { status: "FAILED", error: "Job is not queued." };
+  const job = await db.attendanceAIJob.findUniqueOrThrow({ where: { id: jobId } });
+  const orgId = job.organizationId;
   const imported = await db.attendanceImport.findFirstOrThrow({
     where: { id: job.attendanceImportId, organizationId: orgId },
   });
@@ -424,4 +424,20 @@ export async function processAttendanceJob(
     });
   });
   return { status: "COMPLETED", error: null };
+}
+
+export async function listAttendanceImports(db: PrismaClient, ctx: TenantContext) {
+  assertTenantPermission(ctx, PERMISSIONS.ATTENDANCE_VIEW);
+  return tenantDb(db, ctx).attendanceImport.findMany({
+    include: {
+      employee: { select: { firstName: true, lastName: true, employeeNumber: true } },
+      reconciliations: {
+        select: { id: true, status: true, scheduleVersion: true },
+        orderBy: { createdAt: "desc" },
+        take: 1,
+      },
+    },
+    orderBy: { createdAt: "desc" },
+    take: 200,
+  });
 }

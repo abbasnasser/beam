@@ -13,6 +13,12 @@ import { createEmployee } from "@/modules/workforce/service";
 import { addAssignment, createSchedule, createShiftTemplate } from "@/modules/scheduling/service";
 import { resolveTenantContext, type TenantContext } from "@/lib/tenancy";
 import { processAttendanceJob, uploadAttendanceDocument } from "@/modules/attendance/service";
+import {
+  approveReconciliation,
+  getApprovedAttendanceForPayroll,
+  returnReconciliation,
+  submitReconciliation,
+} from "@/modules/attendance/approval";
 import { AiProviderError, type AttendanceAIProvider } from "@/modules/attendance/ai-provider";
 import { provisionOrganization } from "@/server/services/provision-organization";
 
@@ -336,5 +342,83 @@ describe("attendance worker", () => {
     });
     const out = await processAttendanceJob(db, jobId, noAi);
     expect(out.error).toMatch(/No published schedule/);
+  });
+});
+
+describe("attendance approval and payroll", () => {
+  it("submit, approve and payroll visibility follow the approval rules", async () => {
+    const { organizationId, adminCtx, staffCtx } = await setupOrg();
+    const { employee } = await publishedEmployee(adminCtx, organizationId);
+    const { importId, jobId } = await uploadAttendanceDocument(db, adminCtx, {
+      employeeId: employee.id,
+      periodYear: 2026,
+      periodMonth: 12,
+      fileName: "dec.csv",
+      bytes: CSV("2026-12-01,07:02,19:04\n"),
+    });
+    await processAttendanceJob(db, jobId, noAi);
+    const rec = await db.attendanceReconciliation.findFirstOrThrow({
+      where: { attendanceImportId: importId },
+    });
+
+    // Payroll sees nothing before approval.
+    expect(await getApprovedAttendanceForPayroll(db, adminCtx, employee.id, 2026, 12)).toEqual([]);
+
+    // Staff cannot submit or approve.
+    await expect(approveReconciliation(db, staffCtx, rec.id)).rejects.toMatchObject({ code: "FORBIDDEN" });
+
+    // Approval before submission is refused.
+    await expect(approveReconciliation(db, adminCtx, rec.id)).rejects.toMatchObject({ code: "CONFLICT" });
+
+    await submitReconciliation(db, adminCtx, rec.id);
+    expect((await db.attendanceReconciliation.findUniqueOrThrow({ where: { id: rec.id } })).status).toBe(
+      "PENDING_APPROVAL",
+    );
+
+    // Separation of duties: the submitter cannot approve.
+    await expect(approveReconciliation(db, adminCtx, rec.id)).rejects.toMatchObject({ code: "FORBIDDEN" });
+
+    // A second approver can approve.
+    const approverUser = await createUser(db, {
+      name: `Approver ${uniqueSuffix()}`,
+      email: `approver-${uniqueSuffix()}@example.test`,
+    });
+    await addMember(db, organizationId, approverUser.id, "ORG_ADMIN");
+    const approverCtx = await resolveTenantContext(
+      db,
+      await principal(db, approverUser.id),
+      (await db.organization.findUniqueOrThrow({ where: { id: organizationId } })).slug,
+    );
+    await approveReconciliation(db, approverCtx, rec.id);
+
+    const payroll = await getApprovedAttendanceForPayroll(db, adminCtx, employee.id, 2026, 12);
+    expect(payroll).toHaveLength(1);
+    expect(payroll[0]!.workDate).toBe("2026-12-01");
+    expect(payroll[0]!.reconciliationId).toBe(rec.id);
+    expect(payroll[0]!.actualMinutes).toBe(12 * 60 + 2);
+  });
+
+  it("return requires a reason and sends the reconciliation back to the clerk", async () => {
+    const { organizationId, adminCtx } = await setupOrg();
+    const { employee } = await publishedEmployee(adminCtx, organizationId);
+    const { importId, jobId } = await uploadAttendanceDocument(db, adminCtx, {
+      employeeId: employee.id,
+      periodYear: 2026,
+      periodMonth: 12,
+      fileName: "dec.csv",
+      bytes: CSV("2026-12-01,07:00,19:00\n"),
+    });
+    await processAttendanceJob(db, jobId, noAi);
+    const rec = await db.attendanceReconciliation.findFirstOrThrow({
+      where: { attendanceImportId: importId },
+    });
+    await submitReconciliation(db, adminCtx, rec.id);
+
+    await expect(returnReconciliation(db, adminCtx, rec.id, { reason: "" })).rejects.toBeInstanceOf(AppError);
+    await returnReconciliation(db, adminCtx, rec.id, { reason: "Clock-out is wrong" });
+    const after = await db.attendanceReconciliation.findUniqueOrThrow({ where: { id: rec.id } });
+    expect(after.status).toBe("RETURNED");
+    expect(after.returnedReason).toBe("Clock-out is wrong");
+    expect(await getApprovedAttendanceForPayroll(db, adminCtx, employee.id, 2026, 12)).toEqual([]);
   });
 });

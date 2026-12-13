@@ -54,6 +54,12 @@ export const workspaceNavigation: readonly NavSection[] = [
         permission: ORGANIZATION_PERMISSIONS.JOB_TYPES_VIEW,
       },
       {
+        title: "Attendance",
+        segment: "attendance",
+        icon: IdCardIcon,
+        permission: ORGANIZATION_PERMISSIONS.ATTENDANCE_VIEW,
+      },
+      {
         title: "Compensation",
         segment: "compensation",
         icon: BanknoteIcon,
