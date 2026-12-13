@@ -77,6 +77,12 @@ export const workspaceNavigation: readonly NavSection[] = [
         permission: ORGANIZATION_PERMISSIONS.SCHEDULES_VIEW,
       },
       {
+        title: "Leave & availability",
+        segment: "schedules/people",
+        icon: CalendarDaysIcon,
+        permission: ORGANIZATION_PERMISSIONS.SCHEDULES_VIEW,
+      },
+      {
         title: "My schedule",
         segment: "my-schedule",
         icon: CalendarDaysIcon,

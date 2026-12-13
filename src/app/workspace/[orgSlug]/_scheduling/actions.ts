@@ -10,7 +10,10 @@ import {
   addAssignment,
   approveSchedule,
   createSchedule,
+  createLeaveRequest,
   createShiftTemplate,
+  decideLeaveRequest,
+  setEmployeeAvailability,
   createRevision,
   generateProposal,
   publishSchedule,
@@ -200,3 +203,69 @@ export const reviseScheduleAction = transition(
   async (orgSlug, id, comment, meta) =>
     createRevision(getDb(), await requireApiTenantContext(orgSlug), id, { comment }, meta),
 );
+
+export async function saveAvailabilityAction(
+  orgSlug: string,
+  _previous: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  return runFormAction(
+    "Saving availability",
+    async (meta) => {
+      const ctx = await requireApiTenantContext(orgSlug);
+      const values = formValues(formData);
+      const { employeeId, ...rest } = values;
+      await setEmployeeAvailability(
+        getDb(),
+        ctx,
+        employeeId ?? "",
+        {
+          maxMonthlyHours: rest.maxMonthlyHours ? rest.maxMonthlyHours : null,
+          contractualMonthlyHours: rest.contractualMonthlyHours ? rest.contractualMonthlyHours : null,
+          minRestHours: rest.minRestHours || "11",
+          maxConsecutiveDays: rest.maxConsecutiveDays || "6",
+          preferredWeekdays: [],
+          unavailableDates: (rest.unavailableDates ?? "").split(/[\s,]+/).filter(Boolean),
+          preferredShiftTypes: [],
+        },
+        meta,
+      );
+      revalidatePath(`${base(orgSlug)}/schedules/people`);
+    },
+    "Availability saved.",
+  );
+}
+
+export async function createLeaveAction(
+  orgSlug: string,
+  _previous: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  return runFormAction(
+    "Recording leave",
+    async (meta) => {
+      const ctx = await requireApiTenantContext(orgSlug);
+      const { employeeId, ...rest } = formValues(formData);
+      await createLeaveRequest(getDb(), ctx, employeeId ?? "", rest, meta);
+      revalidatePath(`${base(orgSlug)}/schedules/people`);
+    },
+    "Leave request recorded.",
+  );
+}
+
+export async function decideLeaveAction(
+  orgSlug: string,
+  leaveId: string,
+  decision: "APPROVED" | "REJECTED",
+  _previous: FormState,
+): Promise<FormState> {
+  return runFormAction(
+    decision === "APPROVED" ? "Approving leave" : "Rejecting leave",
+    async (meta) => {
+      const ctx = await requireApiTenantContext(orgSlug);
+      await decideLeaveRequest(getDb(), ctx, leaveId, decision, meta);
+      revalidatePath(`${base(orgSlug)}/schedules/people`);
+    },
+    decision === "APPROVED" ? "Leave approved." : "Leave rejected.",
+  );
+}

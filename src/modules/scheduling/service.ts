@@ -1166,3 +1166,13 @@ export async function listMySchedule(db: PrismaClient, ctx: TenantContext, year:
     daysOff: days.filter((d) => !worked.has(d)),
   };
 }
+
+/** Leave requests for the month view and the approval queue. */
+export async function listLeaveRequests(db: PrismaClient, ctx: TenantContext) {
+  assertTenantPermission(ctx, PERMISSIONS.SCHEDULES_VIEW);
+  return tenantDb(db, ctx).leaveRequest.findMany({
+    include: { employee: { select: { firstName: true, lastName: true, employeeNumber: true } } },
+    orderBy: [{ status: "asc" }, { startDate: "desc" }],
+    take: 200,
+  });
+}
