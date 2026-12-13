@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { PageContainer } from "@/components/layout/page-container";
 import { PageHeader } from "@/components/layout/page-header";
 import { AccessDenied } from "@/components/shared/access-denied";
+import { SegmentedControl, type SegmentedOption } from "@/components/shared/segmented-control";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { appConfig } from "@/config/app";
@@ -29,11 +30,17 @@ import {
 export const metadata: Metadata = { title: `Schedule · ${appConfig.name}` };
 
 const WEEKDAY = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
+const DEFAULT_CHIP = "#84cc16";
 
-export default async function SchedulePage({
-  params,
-}: PageProps<"/workspace/[orgSlug]/schedules/[scheduleId]">) {
+function hours(minutes: number) {
+  return `${Math.round(minutes / 60)}h`;
+}
+
+type Props = PageProps<"/workspace/[orgSlug]/schedules/[scheduleId]">;
+
+export default async function SchedulePage({ params, searchParams }: Props) {
   const { orgSlug, scheduleId } = await params;
+  const sp = await searchParams;
   const ctx = await getTenantContext(orgSlug);
   const base = `/workspace/${ctx.organizationSlug}`;
 
@@ -50,10 +57,15 @@ export default async function SchedulePage({
   const view = await getSchedule(db, ctx, scheduleId);
   const { schedule } = view;
   const days = monthDays(schedule.year, schedule.month);
+  const monthLabel = new Date(Date.UTC(schedule.year, schedule.month - 1, 1)).toLocaleString("en", {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
   const crumbs = [
     { label: ctx.organizationName, href: base },
     { label: "Schedules", href: `${base}/schedules` },
-    { label: `${schedule.year}-${String(schedule.month).padStart(2, "0")} · v${schedule.version}` },
+    { label: `${monthLabel} · v${schedule.version}` },
   ];
 
   const can = {
@@ -75,36 +87,252 @@ export default async function SchedulePage({
   ]);
   const activeTemplates = templates.filter((t) => t.status === "ACTIVE" && t.shiftType !== "NON_WORKING");
 
-  // Grid rows: one per employee who has a shift this month.
-  const rows = new Map<string, { name: string; number: string; cells: Map<string, string> }>();
+  // Member rows: everyone on the roster plus anyone with a shift this month.
+  type Member = {
+    id: string;
+    name: string;
+    number: string;
+    paidMinutes: number;
+    shifts: number;
+    cells: Map<string, { code: string; color: string; locked: boolean; assignmentId: string }>;
+  };
+  const members = new Map<string, Member>();
+  const ensure = (id: string, name: string, number: string) => {
+    const existing = members.get(id);
+    if (existing) return existing;
+    const created: Member = { id, name, number, paidMinutes: 0, shifts: 0, cells: new Map() };
+    members.set(id, created);
+    return created;
+  };
+  for (const r of roster)
+    ensure(r.employee.id, `${r.employee.firstName} ${r.employee.lastName}`, r.employee.employeeNumber);
   for (const a of view.assignments) {
-    const row = rows.get(a.employeeId) ?? {
-      name: a.employeeName,
-      number: a.employeeNumber,
-      cells: new Map(),
-    };
-    row.cells.set(a.workDate, a.shiftCode);
-    rows.set(a.employeeId, row);
+    const m = ensure(a.employeeId, a.employeeName, a.employeeNumber);
+    m.paidMinutes += a.paidMinutes;
+    m.shifts += 1;
+    m.cells.set(a.workDate, {
+      code: a.shiftCode,
+      color: a.shiftColor || DEFAULT_CHIP,
+      locked: a.locked,
+      assignmentId: a.id,
+    });
   }
+  const memberList = [...members.values()].sort((a, b) => a.name.localeCompare(b.name));
+
+  // By shift: one row per shift template instead of per person.
+  const byShift = new Map<
+    string,
+    { code: string; color: string; cells: Map<string, number>; minutes: number }
+  >();
+  for (const a of view.assignments) {
+    const row = byShift.get(a.shiftCode) ?? {
+      code: a.shiftCode,
+      color: a.shiftColor || DEFAULT_CHIP,
+      cells: new Map(),
+      minutes: 0,
+    };
+    row.cells.set(a.workDate, (row.cells.get(a.workDate) ?? 0) + 1);
+    row.minutes += a.paidMinutes;
+    byShift.set(a.shiftCode, row);
+  }
+
+  const view2 = sp.view === "shift" ? "shift" : "member";
+  const viewOptions: SegmentedOption[] = [
+    { label: "By member", href: `${base}/schedules/${scheduleId}?view=member`, active: view2 === "member" },
+    { label: "By shift", href: `${base}/schedules/${scheduleId}?view=shift`, active: view2 === "shift" },
+  ];
+
   const violationDays = new Set(view.violations.map((v) => v.workDate));
   const shortages = view.coverage.filter((c) => c.shortage > 0);
+  const totalMinutes = view.assignments.reduce((sum, a) => sum + a.paidMinutes, 0);
 
   return (
     <PageContainer>
       <PageHeader
-        title={`${schedule.year}-${String(schedule.month).padStart(2, "0")} schedule`}
-        description={`Times in ${view.timeZone}. Status changes are checked on the server.`}
+        title={`${monthLabel} schedule`}
+        description={`Times in ${view.timeZone}. Every change is checked on the server.`}
         breadcrumbs={crumbs}
       />
-      <div className="mb-6 flex flex-wrap items-center gap-3">
+      <div className="mb-5 flex flex-wrap items-center gap-3">
         <StatusBadge status={schedule.status} />
         <span className="text-sm text-muted-foreground">
-          {view.assignments.length} shifts · {view.violations.length} conflicts · {shortages.length}{" "}
-          understaffed days
+          {view.assignments.length} shifts · {hours(totalMinutes)} paid · {view.violations.length} conflicts ·{" "}
+          {shortages.length} understaffed days
         </span>
       </div>
 
-      <section className="mb-6 flex flex-wrap gap-4">
+      {view.violations.length > 0 ? (
+        <section className="mb-4 rounded-lg border border-destructive/40 p-3 text-sm">
+          <p className="mb-1 font-medium">Conflicts</p>
+          <ul className="list-disc space-y-0.5 pl-5">
+            {view.violations.map((v, i) => (
+              <li key={`${v.code}-${v.employeeId}-${v.workDate}-${i}`}>{v.message}</li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      <div className="mb-3">
+        <SegmentedControl label="Schedule view" options={viewOptions} />
+      </div>
+
+      <div className="flex flex-col gap-4 xl:flex-row">
+        <div className="min-w-0 flex-1 overflow-x-auto rounded-xl border bg-card">
+          <table className="min-w-max border-separate border-spacing-0 text-xs">
+            <thead>
+              <tr>
+                <th className="sticky left-0 z-10 w-56 bg-card px-4 py-3 text-left text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
+                  {view2 === "member" ? "Member" : "Shift"}
+                </th>
+                {days.map((d) => {
+                  const wd = weekdayOf(d);
+                  const weekend = wd === 0 || wd === 6;
+                  const bad = violationDays.has(d);
+                  return (
+                    <th
+                      key={d}
+                      className={`min-w-10 px-1 py-2 text-center font-normal ${weekend ? "bg-destructive/5" : ""}`}
+                    >
+                      <div
+                        className={`text-[10px] tracking-wide uppercase ${weekend ? "text-destructive" : "text-muted-foreground"}`}
+                      >
+                        {WEEKDAY[wd]}
+                      </div>
+                      <div
+                        className={`text-xs font-medium ${bad ? "text-destructive" : weekend ? "text-destructive" : ""}`}
+                      >
+                        {Number(d.slice(8))}
+                      </div>
+                    </th>
+                  );
+                })}
+              </tr>
+            </thead>
+            <tbody>
+              {view2 === "member"
+                ? memberList.map((m) => (
+                    <tr key={m.id} className="group">
+                      <td className="sticky left-0 z-10 border-t bg-card px-4 py-2">
+                        <div className="flex items-center gap-3">
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate font-medium">{m.name}</div>
+                            <div className="text-[11px] text-muted-foreground">{m.number}</div>
+                          </div>
+                          <span className="rounded-md bg-muted px-2 py-0.5 text-[11px] font-medium">
+                            {hours(m.paidMinutes)}
+                          </span>
+                        </div>
+                      </td>
+                      {days.map((d) => {
+                        const wd = weekdayOf(d);
+                        const weekend = wd === 0 || wd === 6;
+                        const cell = m.cells.get(d);
+                        return (
+                          <td
+                            key={d}
+                            className={`border-t p-1 text-center ${weekend ? "bg-destructive/5" : ""}`}
+                          >
+                            {cell ? (
+                              <span
+                                title={cell.locked ? `${cell.code} (locked)` : cell.code}
+                                className="inline-flex h-8 min-w-8 items-center justify-center rounded-md px-1 text-[11px] font-semibold text-black/80"
+                                style={{ backgroundColor: cell.color }}
+                              >
+                                {cell.code}
+                                {cell.locked ? <span className="ml-0.5">•</span> : null}
+                              </span>
+                            ) : (
+                              <span className="inline-flex h-8 min-w-8 items-center justify-center rounded-md bg-muted/60 text-[11px] text-muted-foreground">
+                                off
+                              </span>
+                            )}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))
+                : [...byShift.values()].map((row) => (
+                    <tr key={row.code}>
+                      <td className="sticky left-0 z-10 border-t bg-card px-4 py-2">
+                        <div className="flex items-center gap-3">
+                          <span
+                            className="inline-flex h-6 min-w-8 items-center justify-center rounded-md px-1.5 text-[11px] font-semibold text-black/80"
+                            style={{ backgroundColor: row.color }}
+                          >
+                            {row.code}
+                          </span>
+                          <span className="ml-auto rounded-md bg-muted px-2 py-0.5 text-[11px] font-medium">
+                            {hours(row.minutes)}
+                          </span>
+                        </div>
+                      </td>
+                      {days.map((d) => {
+                        const wd = weekdayOf(d);
+                        const weekend = wd === 0 || wd === 6;
+                        const count = row.cells.get(d) ?? 0;
+                        return (
+                          <td
+                            key={d}
+                            className={`border-t p-1 text-center ${weekend ? "bg-destructive/5" : ""}`}
+                          >
+                            <span
+                              className={`inline-flex h-8 min-w-8 items-center justify-center rounded-md text-[11px] font-semibold ${count ? "text-black/80" : "text-muted-foreground"}`}
+                              style={count ? { backgroundColor: row.color } : undefined}
+                            >
+                              {count || ""}
+                            </span>
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+              {view2 === "member" && memberList.length === 0 ? (
+                <tr>
+                  <td className="px-4 py-6 text-muted-foreground" colSpan={days.length + 1}>
+                    No staff in this department yet.
+                  </td>
+                </tr>
+              ) : null}
+            </tbody>
+          </table>
+        </div>
+
+        <aside className="w-full shrink-0 rounded-xl border bg-card xl:w-72">
+          <div className="border-b px-4 py-3">
+            <p className="text-sm font-medium">Staff</p>
+            <p className="text-xs text-muted-foreground">
+              {memberList.length} people · {view.assignments.length} shifts
+            </p>
+          </div>
+          <ul className="max-h-[32rem] divide-y overflow-y-auto">
+            {memberList.map((m) => (
+              <li key={m.id} className="flex items-center gap-3 px-4 py-2.5">
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-sm font-medium">{m.name}</div>
+                  <div className="text-[11px] text-muted-foreground">{m.shifts} shifts</div>
+                </div>
+                <span className="rounded-md bg-muted px-2 py-0.5 text-[11px] font-medium">
+                  {hours(m.paidMinutes)}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {shortages.length > 0 ? (
+            <div className="border-t px-4 py-3 text-xs">
+              <p className="mb-1 font-medium">Understaffed</p>
+              <ul className="space-y-0.5 text-muted-foreground">
+                {shortages.slice(0, 12).map((c) => (
+                  <li key={`${c.workDate}-${c.shiftTemplateId}`}>
+                    {c.workDate}: {c.assigned} of {c.minHeadcount}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+        </aside>
+      </div>
+
+      <section className="mt-6 flex flex-wrap gap-4">
         {editable && can.generate ? (
           <div className="w-full max-w-md">
             <ActionForm
@@ -171,71 +399,8 @@ export default async function SchedulePage({
         ) : null}
       </section>
 
-      {view.violations.length > 0 ? (
-        <section className="mb-6 rounded-lg border border-destructive/40 p-4">
-          <h2 className="mb-2 font-medium">Conflicts</h2>
-          <ul className="list-disc space-y-1 pl-5 text-sm">
-            {view.violations.map((v, i) => (
-              <li key={`${v.code}-${v.employeeId}-${v.workDate}-${i}`}>{v.message}</li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
-      {shortages.length > 0 ? (
-        <section className="mb-6 rounded-lg border p-4">
-          <h2 className="mb-2 font-medium">Understaffed</h2>
-          <ul className="list-disc space-y-1 pl-5 text-sm">
-            {shortages.map((c) => (
-              <li key={`${c.workDate}-${c.shiftTemplateId}`}>
-                {c.workDate}: {c.assigned} of {c.minHeadcount} needed
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
-
-      <div className="mb-8 overflow-x-auto rounded-lg border">
-        <table className="min-w-max text-xs">
-          <thead>
-            <tr>
-              <th className="sticky left-0 bg-background px-3 py-2 text-left font-medium">Employee</th>
-              {days.map((d) => (
-                <th
-                  key={d}
-                  className={`px-1 py-2 text-center font-normal ${violationDays.has(d) ? "text-destructive" : "text-muted-foreground"}`}
-                >
-                  <div>{WEEKDAY[weekdayOf(d)]}</div>
-                  <div>{Number(d.slice(8))}</div>
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {[...rows.entries()].map(([employeeId, row]) => (
-              <tr key={employeeId} className="border-t">
-                <td className="sticky left-0 bg-background px-3 py-2 whitespace-nowrap">
-                  {row.name} <span className="text-muted-foreground">{row.number}</span>
-                </td>
-                {days.map((d) => (
-                  <td key={d} className="px-1 py-2 text-center font-mono">
-                    {row.cells.get(d) ?? ""}
-                  </td>
-                ))}
-              </tr>
-            ))}
-            {rows.size === 0 ? (
-              <tr>
-                <td className="px-3 py-4 text-muted-foreground" colSpan={days.length + 1}>
-                  No shifts yet.
-                </td>
-              </tr>
-            ) : null}
-          </tbody>
-        </table>
-      </div>
-
       {editable && can.edit ? (
-        <section className="mb-8 max-w-2xl">
+        <section className="mt-8 max-w-2xl">
           <ActionForm
             action={addAssignmentAction.bind(null, orgSlug, scheduleId)}
             title="Add shift"
@@ -268,7 +433,7 @@ export default async function SchedulePage({
         </section>
       ) : null}
 
-      <h2 className="mb-3 text-lg font-medium">Shifts</h2>
+      <h2 className="mt-8 mb-3 text-lg font-medium">Shifts</h2>
       <Table>
         <TableHeader>
           <TableRow>
