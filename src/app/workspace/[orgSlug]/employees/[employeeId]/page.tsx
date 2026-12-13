@@ -584,11 +584,11 @@ export default async function EmployeePage({
       {tab === "account" && canManageAccounts && !employee.membership ? (
         <ActionForm
           action={createInvitationAction.bind(null, ctx.organizationSlug, employee.id)}
-          title="Invite the employee"
-          description="Creates a one-time link for an existing account. The account's email must match the one entered here. Accounts are created by platform administrators."
+          title="Create account and invite"
+          description="If this email has no account yet, one is created now with no password. The employee sets their own password from the one-time link, which expires in 7 days."
           submitLabel="Create invitation"
           disabled={archived}
-          fields={[{ name: "email", label: "Account email", kind: "email", required: true }]}
+          fields={[{ name: "email", label: "Employee email", kind: "email", required: true }]}
         />
       ) : null}
 

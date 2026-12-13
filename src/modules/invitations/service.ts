@@ -7,12 +7,17 @@ import { AppError } from "@/lib/errors/app-error";
 import { assertTenantPermission, PERMISSIONS } from "@/lib/permissions";
 import { tenantDb, type TenantContext } from "@/lib/tenancy";
 import { parseOrThrow } from "@/lib/validation";
+import { hashPassword } from "better-auth/crypto";
 import { z } from "zod";
 
+import { PASSWORD_POLICY } from "@/lib/auth/constants";
+
 /**
- * Account invitations link an employee record to an EXISTING user account.
- * Sign-up is disabled, so administrators still create accounts; an invitation
- * only attaches one to a person.
+ * Account invitations. An administrator invites an employee by email:
+ * - If no account exists for that email, the administrator creates one with NO
+ *   password. The employee sets their own password when they open the link.
+ * - If an account already exists, it is used as-is.
+ * Sign-up stays disabled. Only the invitation link lets someone join.
  *
  * The token is random, stored as a SHA-256 hash, valid for 7 days and works once.
  * Accepting it requires a signed-in user whose email matches the invitation.
@@ -39,19 +44,34 @@ export async function createEmployeeInvitation(
   return tenantDb(db, ctx).$transaction(async (scoped) => {
     const employee = await scoped.employee.findFirst({
       where: { id: employeeId },
-      select: { id: true, membershipId: true, archivedAt: true },
+      select: { id: true, firstName: true, lastName: true, membershipId: true, archivedAt: true },
     });
     if (!employee) throw new AppError("NOT_FOUND", "Employee not found.");
     if (employee.archivedAt) throw new AppError("CONFLICT", "Archived employees cannot be changed.");
     if (employee.membershipId) throw new AppError("CONFLICT", "This employee already has a linked account.");
 
-    // The account must already exist. Invitations never create users.
-    const user = await db.user.findUnique({ where: { email: input.email }, select: { id: true } });
+    // Use the existing account for this email, or create one with no password yet.
+    let user = await scoped.user.findUnique({
+      where: { email: input.email },
+      select: { id: true, status: true, deletedAt: true },
+    });
+    if (user && (user.deletedAt || user.status !== "ACTIVE")) {
+      throw new AppError("CONFLICT", "An account with this email exists but is not active.");
+    }
     if (!user) {
-      throw new AppError(
-        "VALIDATION_ERROR",
-        "No account exists for this email. A platform administrator must create it first.",
-      );
+      const created = await scoped.user.create({
+        data: {
+          name: `${employee.firstName} ${employee.lastName}`.trim(),
+          email: input.email,
+          emailVerified: false,
+        },
+        select: { id: true, status: true, deletedAt: true },
+      });
+      // No password: the employee sets one through the invitation link.
+      await scoped.account.create({
+        data: { userId: created.id, accountId: created.id, providerId: "credential", password: null },
+      });
+      user = created;
     }
 
     // Starting a new invitation cancels any still-open ones for this employee.
@@ -195,4 +215,93 @@ export async function acceptEmployeeInvitation(
     });
     return { organizationSlug: organization.slug };
   });
+}
+
+// ---------------------------------------------------------------------------
+// Invitation page support
+// ---------------------------------------------------------------------------
+
+const passwordSchema = z.object({
+  password: z
+    .string()
+    .min(PASSWORD_POLICY.minLength, `Use at least ${PASSWORD_POLICY.minLength} characters.`)
+    .max(PASSWORD_POLICY.maxLength),
+});
+
+const STATE_MESSAGE: Record<string, string> = {
+  invalid: "This invitation link is not valid.",
+  used: "This invitation has already been used.",
+  revoked: "This invitation was cancelled. Ask your administrator for a new one.",
+  expired: "This invitation has expired. Ask your administrator for a new one.",
+};
+
+export type InvitationState =
+  | { state: "invalid" | "used" | "revoked" | "expired" }
+  | { state: "valid"; email: string; organizationName: string; needsPassword: boolean };
+
+/** Read-only check used by the invitation page. Does not change anything. */
+export async function inspectInvitation(db: PrismaClient, token: string): Promise<InvitationState> {
+  const invitation = await db.employeeInvitation.findUnique({
+    where: { tokenHash: hashToken(token) },
+    select: {
+      email: true,
+      acceptedAt: true,
+      revokedAt: true,
+      expiresAt: true,
+      organization: { select: { name: true } },
+    },
+  });
+  if (!invitation) return { state: "invalid" };
+  if (invitation.acceptedAt) return { state: "used" };
+  if (invitation.revokedAt) return { state: "revoked" };
+  if (invitation.expiresAt.getTime() < Date.now()) return { state: "expired" };
+
+  const user = await db.user.findUnique({ where: { email: invitation.email }, select: { id: true } });
+  const account = user
+    ? await db.account.findFirst({
+        where: { userId: user.id, providerId: "credential" },
+        select: { password: true },
+      })
+    : null;
+  return {
+    state: "valid",
+    email: invitation.email,
+    organizationName: invitation.organization.name,
+    needsPassword: !account?.password,
+  };
+}
+
+/**
+ * Sets the password on an account that has none yet. Only the invitation holder
+ * can do this, and only while the account has no password, so nobody can
+ * overwrite an existing password through a link.
+ */
+export async function setInvitationPassword(
+  db: PrismaClient,
+  token: string,
+  rawInput: unknown,
+): Promise<void> {
+  const input = parseOrThrow(passwordSchema, rawInput);
+  const state = await inspectInvitation(db, token);
+  if (state.state !== "valid")
+    throw new AppError("CONFLICT", STATE_MESSAGE[state.state] ?? "This invitation is not valid.");
+  if (!state.needsPassword) {
+    throw new AppError("CONFLICT", "This account already has a password. Sign in to accept the invitation.");
+  }
+
+  const user = await db.user.findUniqueOrThrow({ where: { email: state.email }, select: { id: true } });
+  const hash = await hashPassword(input.password);
+  const account = await db.account.findFirst({
+    where: { userId: user.id, providerId: "credential" },
+    select: { id: true, password: true },
+  });
+  if (account) {
+    if (account.password)
+      throw new AppError("CONFLICT", "This account already has a password. Sign in instead.");
+    await db.account.update({ where: { id: account.id }, data: { password: hash } });
+  } else {
+    await db.account.create({
+      data: { userId: user.id, accountId: user.id, providerId: "credential", password: hash },
+    });
+  }
 }

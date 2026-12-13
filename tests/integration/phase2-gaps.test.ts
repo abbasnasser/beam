@@ -13,7 +13,13 @@ import {
   uploadEmployeeDocument,
   listEmployeeDocuments,
 } from "@/modules/documents/service";
-import { acceptEmployeeInvitation, createEmployeeInvitation, hashToken } from "@/modules/invitations/service";
+import {
+  acceptEmployeeInvitation,
+  createEmployeeInvitation,
+  hashToken,
+  inspectInvitation,
+  setInvitationPassword,
+} from "@/modules/invitations/service";
 import { getOwnEmployeeRecord } from "@/modules/portal/service";
 import { createEmployee, linkEmployeeAccount } from "@/modules/workforce/service";
 import { resolveTenantContext, type TenantContext } from "@/lib/tenancy";
@@ -150,12 +156,44 @@ describe("Employee documents", () => {
 });
 
 describe("Account invitations", () => {
-  it("refuses an invitation for an email with no existing account", async () => {
+  it("creates the account with no password when the email has none, then the employee sets it", async () => {
     const { adminCtx, suffix } = await setupOrg();
     const employee = await newEmployee(adminCtx);
+    const email = `new-${suffix}@example.test`;
+    const { token } = await createEmployeeInvitation(db, adminCtx, employee.id, { email });
+
+    const created = await db.user.findUniqueOrThrow({ where: { email } });
+    const account = await db.account.findFirstOrThrow({
+      where: { userId: created.id, providerId: "credential" },
+    });
+    expect(account.password).toBeNull();
+
+    const before = await inspectInvitation(db, token);
+    expect(before).toMatchObject({ state: "valid", needsPassword: true });
+
+    await expectAppError(setInvitationPassword(db, token, { password: "short" }), "VALIDATION_ERROR");
+    await setInvitationPassword(db, token, { password: "a-long-test-password-1" });
+    expect(await inspectInvitation(db, token)).toMatchObject({ state: "valid", needsPassword: false });
+    // A password can only be set once through the link.
     await expectAppError(
-      createEmployeeInvitation(db, adminCtx, employee.id, { email: `nobody-${suffix}@example.test` }),
-      "VALIDATION_ERROR",
+      setInvitationPassword(db, token, { password: "another-long-password-2" }),
+      "CONFLICT",
+    );
+
+    await acceptEmployeeInvitation(db, created.id, token);
+    const linked = await db.employee.findUniqueOrThrow({ where: { id: employee.id } });
+    expect(linked.membershipId).not.toBeNull();
+  });
+
+  it("an existing account keeps its password, and the link cannot reset it", async () => {
+    const { adminCtx, suffix } = await setupOrg();
+    const employee = await newEmployee(adminCtx);
+    const existing = await createUser(db, { name: `Has ${suffix}`, email: `has-${suffix}@example.test` });
+    const { token } = await createEmployeeInvitation(db, adminCtx, employee.id, { email: existing.email });
+    expect(await inspectInvitation(db, token)).toMatchObject({ state: "valid", needsPassword: false });
+    await expectAppError(
+      setInvitationPassword(db, token, { password: "a-long-test-password-3" }),
+      "CONFLICT",
     );
   });
 

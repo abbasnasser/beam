@@ -18,7 +18,7 @@ export interface FieldOption {
 export interface FieldSpec {
   name: string;
   label: string;
-  kind?: "text" | "email" | "tel" | "date" | "number" | "textarea" | "select" | "checkbox" | "user" | "file";
+  kind?: "text" | "email" | "tel" | "date" | "number" | "textarea" | "select" | "checkbox" | "user" | "file" | "password";
   /** For file fields: accepted MIME types, e.g. "application/pdf,image/*". */
   accept?: string;
   options?: readonly FieldOption[];
