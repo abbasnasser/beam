@@ -1,24 +1,38 @@
+import { CheckCircle2, Clock, PauseCircle, XCircle, type LucideIcon } from "lucide-react";
+
 import { cn } from "@/lib/utils";
 
-const TONES: Record<string, string> = {
-  ACTIVE: "bg-success/10 text-success ring-success/20",
-  INVITED: "bg-info/10 text-info ring-info/20",
-  SUSPENDED: "bg-warning/15 text-warning-foreground ring-warning/30",
-  DEACTIVATED: "bg-muted text-muted-foreground ring-border",
-  ARCHIVED: "bg-muted text-muted-foreground ring-border",
+interface Tone {
+  className: string;
+  icon: LucideIcon;
+}
+
+/** Pill tones keyed by lifecycle status. Colours come from theme tokens only. */
+const TONES: Record<string, Tone> = {
+  ACTIVE: { className: "bg-success/12 text-success", icon: CheckCircle2 },
+  PENDING: { className: "bg-muted text-muted-foreground", icon: Clock },
+  INVITED: { className: "bg-info/12 text-info", icon: Clock },
+  SUSPENDED: { className: "bg-warning/12 text-warning", icon: PauseCircle },
+  DEACTIVATED: { className: "bg-muted text-muted-foreground", icon: XCircle },
+  ARCHIVED: { className: "bg-muted text-muted-foreground", icon: XCircle },
 };
 
-/** Consistent semantic colour for lifecycle statuses (ACTIVE, SUSPENDED, ...). */
+const NEUTRAL_TONE: Tone = { className: "bg-muted text-muted-foreground", icon: XCircle };
+
+/** Rounded status pill with an icon, e.g. "Completed" or "Pending". */
 export function StatusBadge({ status, className }: { status: string; className?: string }) {
   const label = status.charAt(0) + status.slice(1).toLowerCase();
+  const tone: Tone = TONES[status] ?? NEUTRAL_TONE;
+  const Icon = tone.icon;
   return (
     <span
       className={cn(
-        "inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium ring-1 ring-inset",
-        TONES[status] ?? TONES.DEACTIVATED,
+        "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium",
+        tone.className,
         className,
       )}
     >
+      <Icon className="size-3.5" aria-hidden="true" />
       {label}
     </span>
   );
