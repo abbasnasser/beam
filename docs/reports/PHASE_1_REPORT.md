@@ -73,13 +73,7 @@ All keys are UUIDs, with foreign keys, unique constraints, indexes that lead wit
 
 ## 3. Migration
 
-`prisma/migrations/20261213100000_phase1_identity_tenancy_rbac/migration.sql`. It is applied to the test database `shiftpay_test`.
-**Not yet applied to your dev database `shiftpay`.** A `prisma migrate dev` you started at 11:23 was still waiting at a prompt and holding the migration lock. Once you cancel it, run:
-
-```bash
-npm run db:deploy
-npm run db:seed
-```
+`prisma/migrations/20261213100000_phase1_identity_tenancy_rbac/migration.sql`. It is applied to your dev database `shiftpay` and to the test database `shiftpay_test`. The dev database is seeded with permissions and system roles. On a new machine run `npm run db:deploy` then `npm run db:seed`.
 
 ## 4. Seed data
 
@@ -167,17 +161,17 @@ Also covered:
 
 ## Results
 
-| Check                                             | Result                                                          |
-| ------------------------------------------------- | --------------------------------------------------------------- |
-| `npm run typecheck`                               | Passed                                                          |
-| `npm run lint`                                    | Passed, 0 problems                                              |
-| `npm run format:check`                            | Passed                                                          |
-| `npm test` (unit)                                 | 6 / 6 passed                                                    |
-| `npm run test:integration`                        | 15 / 15 passed                                                  |
-| `npm run build`                                   | Passed                                                          |
-| `npm run test:e2e` (against the production build) | 12 / 12 passed                                                  |
-| `npm run db:check` (dev database)                 | Passed                                                          |
-| Migration on the dev database                     | **Not applied yet** (blocked by your open `migrate dev` prompt) |
+| Check                                             | Result             |
+| ------------------------------------------------- | ------------------ |
+| `npm run typecheck`                               | Passed             |
+| `npm run lint`                                    | Passed, 0 problems |
+| `npm run format:check`                            | Passed             |
+| `npm test` (unit)                                 | 6 / 6 passed       |
+| `npm run test:integration`                        | 15 / 15 passed     |
+| `npm run build`                                   | Passed             |
+| `npm run test:e2e` (against the production build) | 12 / 12 passed     |
+| `npm run db:check` (dev database)                 | Passed             |
+| Migration on the dev database                     | Applied and seeded |
 
 ## Decisions worth knowing
 
@@ -189,7 +183,7 @@ Also covered:
 
 ## Outstanding issues
 
-1. Apply the migration and seed to the dev database (two commands in section 3), then fill `SEED_SUPER_ADMIN_*` to get a first login.
+1. No Super Admin exists yet. Fill `SEED_SUPER_ADMIN_EMAIL`, `SEED_SUPER_ADMIN_PASSWORD` and `SEED_SUPER_ADMIN_NAME` in `.env` and run `npm run db:seed` to get a first login.
 2. There is no email transport, so password-reset links only appear in the dev server log.
 3. RLS policies are not enabled yet. The plumbing exists, but your dev database user `admin` is a superuser, which bypasses RLS. A dedicated non-owner app role is needed first.
 4. In production the rate limiter trusts `x-forwarded-for`. Deploy behind a proxy that overwrites that header (see AUTHENTICATION.md).
