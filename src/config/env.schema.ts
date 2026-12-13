@@ -14,6 +14,10 @@ export const serverEnvSchema = z.object({
   APP_URL: z.url().default("http://localhost:3000"),
   /** Directory for employee documents and photos. Keep it outside the web root. */
   UPLOAD_DIR: z.string().min(1).default(".data/uploads"),
+  /** Base URL of the internal scheduling solver (services/scheduler). */
+  SCHEDULER_URL: z.url().default("http://127.0.0.1:8001"),
+  /** Shared secret for the solver. Required before generation can run. */
+  SCHEDULER_TOKEN: z.string().min(16).optional(),
   LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
   DATABASE_URL: z
     .string()

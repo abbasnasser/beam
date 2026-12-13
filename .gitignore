@@ -46,3 +46,8 @@ next-env.d.ts
 
 # Local employee uploads
 /.data/
+
+# Scheduler sidecar
+__pycache__/
+.pytest_cache/
+services/scheduler/.venv/

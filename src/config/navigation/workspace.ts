@@ -1,6 +1,7 @@
 import {
   BanknoteIcon,
   BriefcaseIcon,
+  CalendarDaysIcon,
   Building2Icon,
   IdCardIcon,
   LayoutDashboard,
@@ -57,6 +58,29 @@ export const workspaceNavigation: readonly NavSection[] = [
         segment: "compensation",
         icon: BanknoteIcon,
         permission: ORGANIZATION_PERMISSIONS.COMPENSATION_VIEW,
+      },
+    ],
+  },
+  {
+    title: "Scheduling",
+    items: [
+      {
+        title: "Schedules",
+        segment: "schedules",
+        icon: CalendarDaysIcon,
+        permission: ORGANIZATION_PERMISSIONS.SCHEDULES_VIEW,
+      },
+      {
+        title: "Shift templates",
+        segment: "schedules/templates",
+        icon: CalendarDaysIcon,
+        permission: ORGANIZATION_PERMISSIONS.SCHEDULES_VIEW,
+      },
+      {
+        title: "My schedule",
+        segment: "my-schedule",
+        icon: CalendarDaysIcon,
+        permission: ORGANIZATION_PERMISSIONS.WORKSPACE_ACCESS,
       },
     ],
   },
