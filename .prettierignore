@@ -1,0 +1,10 @@
+node_modules
+.next
+out
+build
+coverage
+package-lock.json
+src/generated
+prisma/migrations
+next-env.d.ts
+AGENTS.md

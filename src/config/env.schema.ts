@@ -1,0 +1,48 @@
+import { z } from "zod";
+
+/**
+ * Environment variable schemas.
+ *
+ * This file is framework-agnostic (no `server-only`) so that CLI scripts
+ * (seed, db:check) can validate the same variables the app uses.
+ * Application code must import from `@/config/env` (server) or
+ * `@/config/env.client` (browser-safe) instead of reading `process.env`.
+ */
+
+export const serverEnvSchema = z.object({
+  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  APP_URL: z.url().default("http://localhost:3000"),
+  LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
+  DATABASE_URL: z
+    .string()
+    .min(1, "DATABASE_URL is required")
+    .refine(
+      (value) => value.startsWith("postgresql://") || value.startsWith("postgres://"),
+      "DATABASE_URL must be a PostgreSQL connection string",
+    ),
+  /** Signs session cookies and tokens. Generate with `openssl rand -base64 32`. */
+  BETTER_AUTH_SECRET: z.string().min(32, "BETTER_AUTH_SECRET must be at least 32 characters"),
+});
+
+export const clientEnvSchema = z.object({
+  NEXT_PUBLIC_APP_NAME: z.string().min(1).default("ShiftPay"),
+});
+
+export type ServerEnv = z.infer<typeof serverEnvSchema>;
+export type ClientEnv = z.infer<typeof clientEnvSchema>;
+
+/** Formats Zod issues without echoing values (which may be secrets). */
+export function formatEnvIssues(error: z.ZodError): string {
+  return error.issues.map((issue) => `  - ${issue.path.join(".") || "(root)"}: ${issue.message}`).join("\n");
+}
+
+export function parseServerEnv(source: Record<string, string | undefined>): ServerEnv {
+  const result = serverEnvSchema.safeParse(source);
+  if (!result.success) {
+    throw new Error(
+      `Invalid server environment variables:\n${formatEnvIssues(result.error)}\n` +
+        "See .env.example for the expected configuration.",
+    );
+  }
+  return result.data;
+}
