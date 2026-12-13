@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 
 import { PageContainer } from "@/components/layout/page-container";
 import { PageHeader } from "@/components/layout/page-header";
@@ -22,6 +21,12 @@ import {
   listCompensationComponents,
 } from "@/modules/compensation/service";
 import { assignComponentAction, endAssignmentAction, recordSalaryAction } from "../../_compensation/actions";
+import {
+  archiveDocumentAction,
+  createInvitationAction,
+  uploadDocumentAction,
+} from "../../_workforce/actions";
+import { getCurrentPhoto, listEmployeeDocuments } from "@/modules/documents/service";
 
 import { ActionForm } from "../../_workforce/action-form";
 import {
@@ -151,6 +156,9 @@ export default async function EmployeePage({
   const compensationComponents = canViewCompensation ? await listCompensationComponents(db, ctx) : [];
   const compensationSettings = canViewCompensation ? await getCompensationSettings(db, ctx) : null;
 
+  const photo = await getCurrentPhoto(db, ctx, employeeId);
+  const documents = tab === "documents" ? await listEmployeeDocuments(db, ctx, employeeId) : [];
+
   const name = fullName(employee);
   const archived = Boolean(employee.archivedAt);
   const primary = employee.departmentAssignments.find((a) => a.isPrimary && !a.endDate);
@@ -180,6 +188,15 @@ export default async function EmployeePage({
 
       {tab === "overview" ? (
         <div className="flex flex-col gap-4">
+          {photo ? (
+            // Plain <img>: the photo route needs the session cookie, which the image optimizer cannot send.
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={`${base}/employees/${employee.id}/documents/${photo.id}`}
+              alt={`Photo of ${name}`}
+              className="size-24 rounded-2xl border object-cover"
+            />
+          ) : null}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <StatCard
               label="Working ID"
@@ -564,6 +581,17 @@ export default async function EmployeePage({
         </div>
       ) : null}
 
+      {tab === "account" && canManageAccounts && !employee.membership ? (
+        <ActionForm
+          action={createInvitationAction.bind(null, ctx.organizationSlug, employee.id)}
+          title="Invite the employee"
+          description="Creates a one-time link for an existing account. The account's email must match the one entered here. Accounts are created by platform administrators."
+          submitLabel="Create invitation"
+          disabled={archived}
+          fields={[{ name: "email", label: "Account email", kind: "email", required: true }]}
+        />
+      ) : null}
+
       {tab === "history" ? (
         <div className="overflow-hidden rounded-2xl border bg-card">
           <Table>
@@ -805,11 +833,102 @@ export default async function EmployeePage({
       ) : null}
 
       {tab === "documents" ? (
-        <div className="rounded-2xl border border-dashed bg-card p-6 text-sm text-muted-foreground">
-          Document uploads are the next Phase 2 slice. Nothing is uploaded from this screen yet.{" "}
-          <Link href={`${base}/employees/${employee.id}`} className="underline underline-offset-4">
-            Back to overview
-          </Link>
+        <div className="flex flex-col gap-4">
+          <div className="overflow-hidden rounded-2xl border bg-card">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Title</TableHead>
+                  <TableHead>Kind</TableHead>
+                  <TableHead>File</TableHead>
+                  <TableHead>Size</TableHead>
+                  <TableHead>Added</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {documents.map((document) => (
+                  <TableRow key={document.id}>
+                    <TableCell>
+                      <a
+                        href={`${base}/employees/${employee.id}/documents/${document.id}`}
+                        className="font-medium underline underline-offset-4"
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        {document.title}
+                      </a>
+                    </TableCell>
+                    <TableCell className="text-muted-foreground">
+                      {document.kind === "PHOTO" ? "Photo" : "Document"}
+                    </TableCell>
+                    <TableCell className="text-muted-foreground">{document.originalFileName}</TableCell>
+                    <TableCell className="text-muted-foreground">
+                      {Math.round(document.sizeBytes / 1024)} KB
+                    </TableCell>
+                    <TableCell className="text-muted-foreground">{formatDay(document.createdAt)}</TableCell>
+                  </TableRow>
+                ))}
+                {documents.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={5} className="py-8 text-center text-muted-foreground">
+                      No files yet.
+                    </TableCell>
+                  </TableRow>
+                ) : null}
+              </TableBody>
+            </Table>
+          </div>
+          <div className="grid gap-4 xl:grid-cols-2">
+            <ActionForm
+              action={uploadDocumentAction.bind(null, ctx.organizationSlug, employee.id)}
+              title="Upload a file"
+              description="PDF, JPEG, PNG or WebP. Up to 10 MB for documents and 5 MB for photos. Uploading a new photo replaces the current one."
+              submitLabel="Upload"
+              disabled={!canUpdate || archived}
+              fields={[
+                {
+                  name: "kind",
+                  label: "Kind",
+                  kind: "select",
+                  required: true,
+                  defaultValue: "DOCUMENT",
+                  options: [
+                    { value: "DOCUMENT", label: "Document" },
+                    { value: "PHOTO", label: "Profile photo" },
+                  ],
+                },
+                { name: "title", label: "Title", required: true, placeholder: "Nursing licence 2026" },
+                {
+                  name: "file",
+                  label: "File",
+                  kind: "file",
+                  required: true,
+                  accept: "application/pdf,image/jpeg,image/png,image/webp",
+                  wide: true,
+                },
+              ]}
+            />
+            {documents.length > 0 ? (
+              <ActionForm
+                action={archiveDocumentAction.bind(null, ctx.organizationSlug, employee.id)}
+                title="Archive a file"
+                description="Archived files are kept for the record but hidden from this list."
+                submitLabel="Archive file"
+                variant="destructive"
+                disabled={!canUpdate || archived}
+                fields={[
+                  {
+                    name: "documentId",
+                    label: "File",
+                    kind: "select",
+                    required: true,
+                    options: documents.map((d) => ({ value: d.id, label: d.title })),
+                    placeholder: "Choose a file",
+                  },
+                ]}
+              />
+            ) : null}
+          </div>
         </div>
       ) : null}
     </PageContainer>

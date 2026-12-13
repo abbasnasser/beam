@@ -148,12 +148,14 @@ model User {
   updatedAt     DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
   deletedAt     DateTime?  @map("deleted_at") @db.Timestamptz(3)
 
-  sessions       Session[]
-  accounts       Account[]
-  memberships    OrganizationMembership[]
-  userRoles      UserRole[]
-  auditLogs      AuditLog[]               @relation("AuditActor")
-  employeeEvents EmployeeEvent[]          @relation("EmployeeEventActor")
+  sessions                   Session[]
+  accounts                   Account[]
+  memberships                OrganizationMembership[]
+  userRoles                  UserRole[]
+  auditLogs                  AuditLog[]               @relation("AuditActor")
+  employeeEvents             EmployeeEvent[]          @relation("EmployeeEventActor")
+  uploadedEmployeeDocuments  EmployeeDocument[]       @relation("EmployeeDocumentUploader")
+  createdEmployeeInvitations EmployeeInvitation[]     @relation("EmployeeInvitationCreator")
 
   @@index([status])
   @@map("users")
@@ -255,6 +257,8 @@ model Organization {
   compensationComponents          CompensationComponent[]
   compensationRules               CompensationRule[]
   employeeCompensationAssignments EmployeeCompensationAssignment[]
+  employeeDocuments               EmployeeDocument[]
+  employeeInvitations             EmployeeInvitation[]
 
   @@index([status])
   @@map("organizations")
@@ -481,6 +485,8 @@ model Employee {
   events                  EmployeeEvent[]
   compensationProfiles    CompensationProfile[]
   compensationAssignments EmployeeCompensationAssignment[]
+  documents               EmployeeDocument[]
+  invitations             EmployeeInvitation[]
 
   @@unique([organizationId, employeeNumber])
   @@index([organizationId, employmentStatus])
@@ -648,6 +654,63 @@ model EmployeeCompensationAssignment {
   @@index([employeeId, componentId, effectiveFrom])
   @@index([organizationId])
   @@map("employee_compensation_assignments")
+}
+
+// ---------------------------------------------------------------------------
+// Employee documents and invitations (Phase 2 gap closure).
+// Files live on local disk under UPLOAD_DIR; only metadata is in the database.
+// Invitation tokens are stored as SHA-256 hashes, never in plain text.
+// ---------------------------------------------------------------------------
+
+enum EmployeeDocumentKind {
+  PHOTO
+  DOCUMENT
+}
+
+model EmployeeDocument {
+  id               String               @id @default(uuid(7)) @db.Uuid
+  organizationId   String               @map("organization_id") @db.Uuid
+  employeeId       String               @map("employee_id") @db.Uuid
+  kind             EmployeeDocumentKind
+  title            String
+  originalFileName String               @map("original_file_name")
+  mimeType         String               @map("mime_type")
+  sizeBytes        Int                  @map("size_bytes")
+  /// Random name of the file inside UPLOAD_DIR. Never derived from user input.
+  storageKey       String               @unique @map("storage_key")
+  uploadedById     String?              @map("uploaded_by_id") @db.Uuid
+  createdAt        DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  archivedAt       DateTime?            @map("archived_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  employee     Employee     @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  uploadedBy   User?        @relation("EmployeeDocumentUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
+
+  @@index([employeeId, kind, archivedAt])
+  @@index([organizationId])
+  @@map("employee_documents")
+}
+
+model EmployeeInvitation {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  employeeId     String    @map("employee_id") @db.Uuid
+  /// Lower-cased. The invitation only works for a user with this exact email.
+  email          String
+  tokenHash      String    @unique @map("token_hash")
+  expiresAt      DateTime  @map("expires_at") @db.Timestamptz(3)
+  acceptedAt     DateTime? @map("accepted_at") @db.Timestamptz(3)
+  revokedAt      DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdById    String?   @map("created_by_id") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  employee     Employee     @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  createdBy    User?        @relation("EmployeeInvitationCreator", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([employeeId, acceptedAt, revokedAt])
+  @@index([organizationId])
+  @@map("employee_invitations")
 }
 
 // ---------------------------------------------------------------------------

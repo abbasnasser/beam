@@ -18,7 +18,9 @@ export interface FieldOption {
 export interface FieldSpec {
   name: string;
   label: string;
-  kind?: "text" | "email" | "tel" | "date" | "number" | "textarea" | "select" | "checkbox" | "user";
+  kind?: "text" | "email" | "tel" | "date" | "number" | "textarea" | "select" | "checkbox" | "user" | "file";
+  /** For file fields: accepted MIME types, e.g. "application/pdf,image/*". */
+  accept?: string;
   options?: readonly FieldOption[];
   defaultValue?: string | boolean;
   hint?: string;
@@ -93,7 +95,7 @@ export function ActionForm({
 const inputClass =
   "h-9 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50";
 
-function FieldControl({ field, errors }: { field: FieldSpec; errors?: readonly string[] }) {
+export function FieldControl({ field, errors }: { field: FieldSpec; errors?: readonly string[] }) {
   const id = field.name;
   const describedBy = errors?.length ? `${id}-error` : field.hint ? `${id}-hint` : undefined;
   const wrapper = field.wide ? "sm:col-span-2" : "";
@@ -162,6 +164,25 @@ function FieldControl({ field, errors }: { field: FieldSpec; errors?: readonly s
           required={field.required}
           aria-invalid={errors?.length ? true : undefined}
           aria-describedby={describedBy}
+        />
+        {error}
+      </div>
+    );
+  }
+
+  if (field.kind === "file") {
+    return (
+      <div className={`flex flex-col gap-2 ${wrapper}`}>
+        <Label htmlFor={id}>{field.label}</Label>
+        <input
+          id={id}
+          name={field.name}
+          type="file"
+          accept={field.accept}
+          required={field.required}
+          aria-invalid={errors?.length ? true : undefined}
+          aria-describedby={describedBy}
+          className="text-sm file:mr-3 file:rounded-lg file:border file:bg-transparent file:px-3 file:py-1.5"
         />
         {error}
       </div>

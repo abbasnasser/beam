@@ -10,11 +10,35 @@ import { getTenantContext } from "@/lib/tenancy/server";
 import { listDepartments } from "@/modules/departments/service";
 import { listJobTypes } from "@/modules/job-types/service";
 
-import { ActionForm, type FieldSpec } from "../../_workforce/action-form";
+import type { FieldSpec } from "../../_workforce/action-form";
+import { EmployeeWizard, type WizardStep } from "../../_workforce/employee-wizard";
 import { createEmployeeAction } from "../../_workforce/actions";
 import { EMPLOYMENT_TYPE_OPTIONS, GENDER_OPTIONS } from "../../_workforce/format";
 
 export const metadata: Metadata = { title: "Add employee" };
+
+const PERSONAL_FIELDS = [
+  "firstName",
+  "middleName",
+  "lastName",
+  "dateOfBirth",
+  "gender",
+  "phone",
+  "secondaryPhone",
+  "email",
+  "address",
+  "emergencyContactName",
+  "emergencyContactPhone",
+  "emergencyContactRelation",
+];
+const EMPLOYMENT_FIELDS = [
+  "employeeNumber",
+  "hireDate",
+  "employmentType",
+  "primaryDepartmentId",
+  "jobTypeId",
+  "notes",
+];
 
 export default async function NewEmployeePage({ params }: PageProps<"/workspace/[orgSlug]/employees/new">) {
   const ctx = await getTenantContext((await params).orgSlug);
@@ -88,6 +112,22 @@ export default async function NewEmployeePage({ params }: PageProps<"/workspace/
     { name: "notes", label: "Notes", kind: "textarea", wide: true },
   ];
 
+  const pick = (names: string[]): FieldSpec[] =>
+    names.map((name) => fields.find((f) => f.name === name)).filter((f): f is FieldSpec => Boolean(f));
+  const steps: WizardStep[] = [
+    {
+      title: "Personal",
+      description: "Name, date of birth and contact details.",
+      fields: pick(PERSONAL_FIELDS),
+    },
+    {
+      title: "Employment",
+      description: "Working ID, hire date, department and job type.",
+      fields: pick(EMPLOYMENT_FIELDS),
+    },
+    { title: "Review", description: "Confirm and save.", fields: [] },
+  ];
+
   return (
     <PageContainer width="narrow">
       <PageHeader
@@ -95,9 +135,9 @@ export default async function NewEmployeePage({ params }: PageProps<"/workspace/
         description="Personal, contact and employment details. A login account can be linked later."
         breadcrumbs={breadcrumbs}
       />
-      <ActionForm
+      <EmployeeWizard
         action={createEmployeeAction.bind(null, ctx.organizationSlug)}
-        fields={fields}
+        steps={steps}
         submitLabel="Save employee"
         footerNote="The employee is saved without a login account."
       />

@@ -21,6 +21,17 @@ export const workspaceNavigation: readonly NavSection[] = [
     items: [{ title: "Overview", segment: "", icon: LayoutDashboard, exact: true }],
   },
   {
+    title: "Me",
+    items: [
+      {
+        title: "My profile",
+        segment: "me",
+        icon: IdCardIcon,
+        permission: ORGANIZATION_PERMISSIONS.WORKSPACE_ACCESS,
+      },
+    ],
+  },
+  {
     title: "Workforce",
     items: [
       {

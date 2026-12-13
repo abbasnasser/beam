@@ -12,6 +12,8 @@ import { z } from "zod";
 export const serverEnvSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   APP_URL: z.url().default("http://localhost:3000"),
+  /** Directory for employee documents and photos. Keep it outside the web root. */
+  UPLOAD_DIR: z.string().min(1).default(".data/uploads"),
   LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
   DATABASE_URL: z
     .string()

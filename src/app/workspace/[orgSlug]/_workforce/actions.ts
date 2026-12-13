@@ -1,5 +1,8 @@
 "use server";
 
+import { getServerEnv } from "@/config/env";
+import { archiveEmployeeDocument, uploadEmployeeDocument } from "@/modules/documents/service";
+import { createEmployeeInvitation } from "@/modules/invitations/service";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 
@@ -462,4 +465,77 @@ export async function updateWorkforceSettingsAction(
     },
     "Workforce settings saved.",
   );
+}
+
+// ---------------------------------------------------------------------------
+// Documents and invitations
+// ---------------------------------------------------------------------------
+
+export async function uploadDocumentAction(
+  orgSlug: string,
+  employeeId: string,
+  _previous: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  return runFormAction(
+    "Uploading file",
+    async (meta) => {
+      const ctx = await requireApiTenantContext(orgSlug);
+      const values = formValues(formData);
+      const file = formData.get("file");
+      await uploadEmployeeDocument(
+        getDb(),
+        ctx,
+        employeeId,
+        { kind: values.kind, title: values.title, file },
+        meta,
+      );
+      revalidatePath(`${base(orgSlug)}/employees/${employeeId}`);
+    },
+    "File uploaded.",
+  );
+}
+
+export async function archiveDocumentAction(
+  orgSlug: string,
+  employeeId: string,
+  _previous: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  return runFormAction(
+    "Archiving file",
+    async (meta) => {
+      const ctx = await requireApiTenantContext(orgSlug);
+      await archiveEmployeeDocument(getDb(), ctx, String(formData.get("documentId") ?? ""), meta);
+      revalidatePath(`${base(orgSlug)}/employees/${employeeId}`);
+    },
+    "File archived.",
+  );
+}
+
+export async function createInvitationAction(
+  orgSlug: string,
+  employeeId: string,
+  _previous: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  let link = "";
+  const result = await runFormAction(
+    "Creating invitation",
+    async (meta) => {
+      const ctx = await requireApiTenantContext(orgSlug);
+      const { token } = await createEmployeeInvitation(
+        getDb(),
+        ctx,
+        employeeId,
+        { email: formData.get("email") },
+        meta,
+      );
+      link = `${getServerEnv().APP_URL}/invite/${token}`;
+      revalidatePath(`${base(orgSlug)}/employees/${employeeId}`);
+    },
+    "Invitation created.",
+  );
+  if (result.status !== "saved") return result;
+  return { ...result, message: `Send this one-time link to the employee. It expires in 7 days: ${link}` };
 }
