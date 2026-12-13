@@ -24,6 +24,17 @@ export const ORGANIZATION_PERMISSIONS = {
   ROLES_READ: "organization.roles:read",
   ROLES_MANAGE: "organization.roles:manage",
   AUDIT_READ: "organization.audit:read",
+  EMPLOYEES_VIEW: "employees:view",
+  EMPLOYEES_CREATE: "employees:create",
+  EMPLOYEES_UPDATE: "employees:update",
+  EMPLOYEES_ARCHIVE: "employees:archive",
+  EMPLOYEE_ACCOUNTS_MANAGE: "employee_accounts:manage",
+  DEPARTMENTS_VIEW: "departments:view",
+  DEPARTMENTS_CREATE: "departments:create",
+  DEPARTMENTS_UPDATE: "departments:update",
+  DEPARTMENTS_MANAGE: "departments:manage",
+  JOB_TYPES_VIEW: "job_types:view",
+  JOB_TYPES_MANAGE: "job_types:manage",
 } as const;
 
 export const PERMISSIONS = { ...PLATFORM_PERMISSIONS, ...ORGANIZATION_PERMISSIONS } as const;
@@ -45,6 +56,17 @@ export const PERMISSION_DESCRIPTIONS: Record<Permission, string> = {
   "organization.roles:read": "View roles and permissions",
   "organization.roles:manage": "Assign and change roles",
   "organization.audit:read": "View the organization audit log",
+  "employees:view": "View employee records and employment history",
+  "employees:create": "Create employee records",
+  "employees:update": "Edit employee profiles, status, department transfers and job types",
+  "employees:archive": "Archive employee records (history is kept)",
+  "employee_accounts:manage": "Link, disable and revoke employee login access",
+  "departments:view": "View departments and their employees",
+  "departments:create": "Create departments",
+  "departments:update": "Edit department details",
+  "departments:manage": "Activate or deactivate departments and assign managers",
+  "job_types:view": "View job types",
+  "job_types:manage": "Create and configure job types",
 };
 
 export const SYSTEM_ROLES = {

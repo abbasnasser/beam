@@ -21,7 +21,8 @@ const NEUTRAL_TONE: Tone = { className: "bg-muted text-muted-foreground", icon: 
 
 /** Rounded status pill with an icon, e.g. "Completed" or "Pending". */
 export function StatusBadge({ status, className }: { status: string; className?: string }) {
-  const label = status.charAt(0) + status.slice(1).toLowerCase();
+  const words = status.toLowerCase().replace(/_/g, " ");
+  const label = words.charAt(0).toUpperCase() + words.slice(1);
   const tone: Tone = TONES[status] ?? NEUTRAL_TONE;
   const Icon = tone.icon;
   return (

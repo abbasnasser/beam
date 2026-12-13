@@ -49,6 +49,51 @@ enum RoleScope {
   ORGANIZATION
 }
 
+enum EmploymentStatus {
+  ACTIVE
+  ON_LEAVE
+  SUSPENDED
+  TERMINATED
+}
+
+enum EmploymentType {
+  FULL_TIME
+  PART_TIME
+  CONTRACT
+  TEMPORARY
+}
+
+enum Gender {
+  FEMALE
+  MALE
+  OTHER
+  PREFER_NOT_TO_SAY
+}
+
+enum DepartmentStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum JobTypeStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum EmployeeEventType {
+  CREATED
+  PROFILE_UPDATED
+  CONTACT_UPDATED
+  STATUS_CHANGED
+  DEPARTMENT_ASSIGNED
+  DEPARTMENT_TRANSFERRED
+  JOB_TYPE_CHANGED
+  ACCOUNT_LINKED
+  PORTAL_ACCESS_CHANGED
+  ACCOUNT_REVOKED
+  ARCHIVED
+}
+
 // ---------------------------------------------------------------------------
 // Identity (login accounts). Field names on User/Session/Account/Verification
 // follow Better Auth's core schema so its Prisma adapter can use them directly.
@@ -68,11 +113,12 @@ model User {
   updatedAt     DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
   deletedAt     DateTime?  @map("deleted_at") @db.Timestamptz(3)
 
-  sessions    Session[]
-  accounts    Account[]
-  memberships OrganizationMembership[]
-  userRoles   UserRole[]
-  auditLogs   AuditLog[]               @relation("AuditActor")
+  sessions       Session[]
+  accounts       Account[]
+  memberships    OrganizationMembership[]
+  userRoles      UserRole[]
+  auditLogs      AuditLog[]               @relation("AuditActor")
+  employeeEvents EmployeeEvent[]          @relation("EmployeeEventActor")
 
   @@index([status])
   @@map("users")
@@ -160,11 +206,16 @@ model Organization {
   updatedAt DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
   deletedAt DateTime?          @map("deleted_at") @db.Timestamptz(3)
 
-  settings    OrganizationSettings?
-  memberships OrganizationMembership[]
-  roles       Role[]
-  userRoles   UserRole[]
-  auditLogs   AuditLog[]
+  settings                      OrganizationSettings?
+  memberships                   OrganizationMembership[]
+  roles                         Role[]
+  userRoles                     UserRole[]
+  auditLogs                     AuditLog[]
+  departments                   Department[]
+  jobTypes                      JobType[]
+  employees                     Employee[]
+  employeeDepartmentAssignments EmployeeDepartmentAssignment[]
+  employeeEvents                EmployeeEvent[]
 
   @@index([status])
   @@map("organizations")
@@ -172,16 +223,21 @@ model Organization {
 
 /// One row per organization with its workspace defaults.
 model OrganizationSettings {
-  id             String   @id @default(uuid(7)) @db.Uuid
-  organizationId String   @unique @map("organization_id") @db.Uuid
-  timezone       String   @default("UTC")
-  locale         String   @default("en")
+  id                            String         @id @default(uuid(7)) @db.Uuid
+  organizationId                String         @unique @map("organization_id") @db.Uuid
+  timezone                      String         @default("UTC")
+  locale                        String         @default("en")
   /// ISO 4217 code.
-  currency       String   @default("USD") @db.Char(3)
+  currency                      String         @default("USD") @db.Char(3)
   /// 0 = Sunday ... 6 = Saturday.
-  weekStartsOn   Int      @default(1) @map("week_starts_on") @db.SmallInt
-  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  weekStartsOn                  Int            @default(1) @map("week_starts_on") @db.SmallInt
+  /// Workforce defaults (Phase 2).
+  multipleDepartmentAssignments Boolean        @default(false) @map("multiple_department_assignments")
+  employeeNumberPrefix          String         @default("EMP") @map("employee_number_prefix")
+  employeeNumberDigits          Int            @default(4) @map("employee_number_digits") @db.SmallInt
+  defaultEmploymentType         EmploymentType @default(FULL_TIME) @map("default_employment_type")
+  createdAt                     DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt                     DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
 
@@ -202,6 +258,7 @@ model OrganizationMembership {
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   user         User         @relation(fields: [userId], references: [id], onDelete: Restrict)
   userRoles    UserRole[]
+  employee     Employee?
 
   @@unique([organizationId, userId])
   @@index([userId])
@@ -289,6 +346,149 @@ model UserRole {
   @@index([organizationId])
   @@index([roleId])
   @@map("user_roles")
+}
+
+// ---------------------------------------------------------------------------
+// Workforce (Phase 2): departments, job types, employees.
+// Employee records are independent of login accounts; the optional link is
+// `Employee.membershipId`, unique so one membership maps to at most one employee.
+// ---------------------------------------------------------------------------
+
+model Department {
+  id                String           @id @default(uuid(7)) @db.Uuid
+  organizationId    String           @map("organization_id") @db.Uuid
+  name              String
+  /// Unique per organization; fixed after creation.
+  code              String
+  description       String?
+  managerEmployeeId String?          @map("manager_employee_id") @db.Uuid
+  status            DepartmentStatus @default(ACTIVE)
+  createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization                   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  manager      Employee?                      @relation("DepartmentManager", fields: [managerEmployeeId], references: [id], onDelete: SetNull)
+  assignments  EmployeeDepartmentAssignment[]
+
+  @@unique([organizationId, code])
+  @@index([organizationId, status])
+  @@map("departments")
+}
+
+model JobType {
+  id                            String         @id @default(uuid(7)) @db.Uuid
+  organizationId                String         @map("organization_id") @db.Uuid
+  name                          String
+  /// Unique per organization; fixed after creation.
+  code                          String
+  description                   String?
+  defaultEmploymentType         EmploymentType @default(FULL_TIME) @map("default_employment_type")
+  /// Foreign key added with the compensation templates (next slice).
+  defaultCompensationTemplateId String?        @map("default_compensation_template_id") @db.Uuid
+  defaultWorkingHoursPolicy     Json?          @map("default_working_hours_policy")
+  status                        JobTypeStatus  @default(ACTIVE)
+  createdAt                     DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt                     DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  employees    Employee[]
+
+  @@unique([organizationId, code])
+  @@index([organizationId, status])
+  @@map("job_types")
+}
+
+model Employee {
+  id                       String           @id @default(uuid(7)) @db.Uuid
+  organizationId           String           @map("organization_id") @db.Uuid
+  /// Working ID, unique within the organization.
+  employeeNumber           String           @map("employee_number")
+  firstName                String           @map("first_name")
+  lastName                 String           @map("last_name")
+  middleName               String?          @map("middle_name")
+  dateOfBirth              DateTime         @map("date_of_birth") @db.Date
+  gender                   Gender?
+  phone                    String
+  secondaryPhone           String?          @map("secondary_phone")
+  email                    String
+  address                  String?
+  emergencyContactName     String?          @map("emergency_contact_name")
+  emergencyContactPhone    String?          @map("emergency_contact_phone")
+  emergencyContactRelation String?          @map("emergency_contact_relation")
+  hireDate                 DateTime         @map("hire_date") @db.Date
+  employmentType           EmploymentType   @map("employment_type")
+  employmentStatus         EmploymentStatus @default(ACTIVE) @map("employment_status")
+  terminationDate          DateTime?        @map("termination_date") @db.Date
+  jobTypeId                String?          @map("job_type_id") @db.Uuid
+  notes                    String?
+  /// Optional login link; null for employees without a platform account.
+  membershipId             String?          @unique @map("membership_id") @db.Uuid
+  portalAccessEnabled      Boolean          @default(false) @map("portal_access_enabled")
+  archivedAt               DateTime?        @map("archived_at") @db.Timestamptz(3)
+  createdAt                DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt                DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization          Organization                   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  jobType               JobType?                       @relation(fields: [jobTypeId], references: [id], onDelete: Restrict)
+  membership            OrganizationMembership?        @relation(fields: [membershipId], references: [id], onDelete: SetNull)
+  managedDepartments    Department[]                   @relation("DepartmentManager")
+  departmentAssignments EmployeeDepartmentAssignment[]
+  events                EmployeeEvent[]
+
+  @@unique([organizationId, employeeNumber])
+  @@index([organizationId, employmentStatus])
+  @@index([organizationId, lastName])
+  @@index([jobTypeId])
+  @@map("employees")
+}
+
+/// Department membership of an employee over time. An open assignment has no
+/// endDate. Partial unique indexes (migration SQL) allow one open assignment per
+/// employee and department, and at most one open primary assignment per employee.
+model EmployeeDepartmentAssignment {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  employeeId     String    @map("employee_id") @db.Uuid
+  departmentId   String    @map("department_id") @db.Uuid
+  isPrimary      Boolean   @default(false) @map("is_primary")
+  startDate      DateTime  @map("start_date") @db.Date
+  /// Inclusive last day of the assignment; null while open.
+  endDate        DateTime? @map("end_date") @db.Date
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  employee     Employee     @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  department   Department   @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId])
+  @@index([employeeId, startDate])
+  @@index([departmentId])
+  @@map("employee_department_assignments")
+}
+
+/// Append-only employment history for an employee (status, transfers, job type,
+/// account links). Never updated or deleted by the application.
+model EmployeeEvent {
+  id             String            @id @default(uuid(7)) @db.Uuid
+  organizationId String            @map("organization_id") @db.Uuid
+  employeeId     String            @map("employee_id") @db.Uuid
+  type           EmployeeEventType
+  /// Date the change takes effect (may differ from when it was recorded).
+  effectiveAt    DateTime          @map("effective_at") @db.Date
+  fromValue      Json?             @map("from_value")
+  toValue        Json?             @map("to_value")
+  actorUserId    String?           @map("actor_user_id") @db.Uuid
+  metadata       Json              @default("{}")
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  employee     Employee     @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  actor        User?        @relation("EmployeeEventActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([employeeId, createdAt(sort: Desc)])
+  @@index([organizationId, createdAt(sort: Desc)])
+  @@map("employee_events")
 }
 
 // ---------------------------------------------------------------------------

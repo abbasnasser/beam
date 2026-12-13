@@ -1,4 +1,11 @@
-import { LayoutDashboard, SettingsIcon, UsersIcon } from "lucide-react";
+import {
+  BriefcaseIcon,
+  Building2Icon,
+  IdCardIcon,
+  LayoutDashboard,
+  SettingsIcon,
+  UsersIcon,
+} from "lucide-react";
 
 import type { NavSection } from "@/components/navigation/types";
 import { ORGANIZATION_PERMISSIONS } from "@/lib/permissions/catalog";
@@ -11,6 +18,29 @@ import { ORGANIZATION_PERMISSIONS } from "@/lib/permissions/catalog";
 export const workspaceNavigation: readonly NavSection[] = [
   {
     items: [{ title: "Overview", segment: "", icon: LayoutDashboard, exact: true }],
+  },
+  {
+    title: "Workforce",
+    items: [
+      {
+        title: "Employees",
+        segment: "employees",
+        icon: IdCardIcon,
+        permission: ORGANIZATION_PERMISSIONS.EMPLOYEES_VIEW,
+      },
+      {
+        title: "Departments",
+        segment: "departments",
+        icon: Building2Icon,
+        permission: ORGANIZATION_PERMISSIONS.DEPARTMENTS_VIEW,
+      },
+      {
+        title: "Job types",
+        segment: "job-types",
+        icon: BriefcaseIcon,
+        permission: ORGANIZATION_PERMISSIONS.JOB_TYPES_VIEW,
+      },
+    ],
   },
   {
     title: "Administration",
