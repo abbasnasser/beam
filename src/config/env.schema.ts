@@ -21,7 +21,7 @@ export const serverEnvSchema = z.object({
   /** Attendance AI analysis. Server-only: the key is never sent to the browser. */
   ATTENDANCE_AI_PROVIDER: z.enum(["deepseek"]).default("deepseek"),
   DEEPSEEK_API_KEY: z.string().min(10).optional(),
-  DEEPSEEK_MODEL: z.string().min(1).default("deepseek-chat"),
+  DEEPSEEK_MODEL: z.string().min(1).default("deepseek-flash"),
   DEEPSEEK_BASE_URL: z.url().default("https://api.deepseek.com"),
   LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
   DATABASE_URL: z
