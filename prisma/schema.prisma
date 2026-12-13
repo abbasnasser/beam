@@ -267,6 +267,16 @@ model Organization {
   staffingRequirements            StaffingRequirement[]
   scheduleApprovals               ScheduleApproval[]
   scheduleGenerationJobs          ScheduleGenerationJob[]
+  attendanceImports               AttendanceImport[]
+  attendanceDocuments             AttendanceDocument[]
+  attendanceAIJobs                AttendanceAIJob[]
+  attendanceExtractions           AttendanceExtraction[]
+  attendanceExtractionRecords     AttendanceExtractionRecord[]
+  attendanceReconciliations       AttendanceReconciliation[]
+  attendanceRecords               AttendanceRecord[]
+  attendanceDiscrepancies         AttendanceDiscrepancy[]
+  attendanceCorrections           AttendanceCorrection[]
+  attendanceApprovals             AttendanceApproval[]
 
   @@index([status])
   @@map("organizations")
@@ -492,19 +502,22 @@ model Employee {
   createdAt                DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt                DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  organization            Organization                     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  jobType                 JobType?                         @relation(fields: [jobTypeId], references: [id], onDelete: Restrict)
-  membership              OrganizationMembership?          @relation(fields: [membershipId], references: [id], onDelete: SetNull)
-  managedDepartments      Department[]                     @relation("DepartmentManager")
-  departmentAssignments   EmployeeDepartmentAssignment[]
-  events                  EmployeeEvent[]
-  compensationProfiles    CompensationProfile[]
-  compensationAssignments EmployeeCompensationAssignment[]
-  documents               EmployeeDocument[]
-  invitations             EmployeeInvitation[]
-  shiftAssignments        ShiftAssignment[]
-  leaveRequests           LeaveRequest[]
-  availability            EmployeeAvailability?
+  organization              Organization                     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  jobType                   JobType?                         @relation(fields: [jobTypeId], references: [id], onDelete: Restrict)
+  membership                OrganizationMembership?          @relation(fields: [membershipId], references: [id], onDelete: SetNull)
+  managedDepartments        Department[]                     @relation("DepartmentManager")
+  departmentAssignments     EmployeeDepartmentAssignment[]
+  events                    EmployeeEvent[]
+  compensationProfiles      CompensationProfile[]
+  compensationAssignments   EmployeeCompensationAssignment[]
+  documents                 EmployeeDocument[]
+  invitations               EmployeeInvitation[]
+  shiftAssignments          ShiftAssignment[]
+  leaveRequests             LeaveRequest[]
+  availability              EmployeeAvailability?
+  attendanceImports         AttendanceImport[]
+  attendanceReconciliations AttendanceReconciliation[]
+  attendanceRecords         AttendanceRecord[]
 
   @@unique([organizationId, employeeNumber])
   @@index([organizationId, employmentStatus])
@@ -831,11 +844,12 @@ model Schedule {
   createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  organization Organization            @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  department   Department              @relation(fields: [departmentId], references: [id], onDelete: Restrict)
-  assignments  ShiftAssignment[]
-  approvals    ScheduleApproval[]
-  generations  ScheduleGenerationJob[]
+  organization              Organization               @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  department                Department                 @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  assignments               ShiftAssignment[]
+  approvals                 ScheduleApproval[]
+  generations               ScheduleGenerationJob[]
+  attendanceReconciliations AttendanceReconciliation[]
 
   @@unique([organizationId, departmentId, year, month, version])
   @@index([organizationId, status])
@@ -858,10 +872,11 @@ model ShiftAssignment {
   createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  organization  Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  schedule      Schedule      @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
-  employee      Employee      @relation(fields: [employeeId], references: [id], onDelete: Restrict)
-  shiftTemplate ShiftTemplate @relation(fields: [shiftTemplateId], references: [id], onDelete: Restrict)
+  organization      Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  schedule          Schedule           @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+  employee          Employee           @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  shiftTemplate     ShiftTemplate      @relation(fields: [shiftTemplateId], references: [id], onDelete: Restrict)
+  attendanceRecords AttendanceRecord[]
 
   /// One shift per employee per day within a schedule version.
   @@unique([scheduleId, employeeId, workDate])
@@ -1002,4 +1017,265 @@ model AuditLog {
   @@index([actorUserId, createdAt(sort: Desc)])
   @@index([action])
   @@map("audit_logs")
+}
+
+// ---------------------------------------------------------------------------
+// Phase 4: attendance import, AI extraction, schedule reconciliation, approval.
+// Original documents and AI extractions are immutable. Corrections are separate rows.
+// ---------------------------------------------------------------------------
+
+enum AttendanceImportStatus {
+  UPLOADED
+  QUEUED
+  PROCESSING
+  EXTRACTION_COMPLETED
+  REVIEW_REQUIRED
+  FAILED
+  CANCELLED
+}
+
+enum AttendanceReviewStatus {
+  DRAFT
+  IMPORTED
+  UNDER_REVIEW
+  PENDING_APPROVAL
+  APPROVED
+  RETURNED
+}
+
+enum AttendanceAIJobStatus {
+  QUEUED
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum AttendanceApprovalAction {
+  SUBMITTED
+  APPROVED
+  RETURNED
+  REVISION_CREATED
+}
+
+model AttendanceImport {
+  id             String                 @id @default(uuid(7)) @db.Uuid
+  organizationId String                 @map("organization_id") @db.Uuid
+  employeeId     String                 @map("employee_id") @db.Uuid
+  periodYear     Int                    @map("period_year")
+  periodMonth    Int                    @map("period_month")
+  status         AttendanceImportStatus @default(UPLOADED)
+  uploadedById   String                 @map("uploaded_by_id") @db.Uuid
+  /// Set when this import is replaced by an authorized revision; a cancelled import is never payroll input.
+  cancelledAt    DateTime?              @map("cancelled_at") @db.Timestamptz(3)
+  createdAt      DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime               @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization    Organization               @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  employee        Employee                   @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  documents       AttendanceDocument[]
+  jobs            AttendanceAIJob[]
+  extractions     AttendanceExtraction[]
+  reconciliations AttendanceReconciliation[]
+  records         AttendanceRecord[]
+
+  @@index([organizationId, employeeId, periodYear, periodMonth])
+  @@map("attendance_imports")
+}
+
+model AttendanceDocument {
+  id                 String   @id @default(uuid(7)) @db.Uuid
+  organizationId     String   @map("organization_id") @db.Uuid
+  attendanceImportId String   @map("attendance_import_id") @db.Uuid
+  originalFileName   String   @map("original_file_name")
+  /// Random name inside the private upload directory; never derived from user input.
+  storageKey         String   @unique @map("storage_key")
+  mimeType           String   @map("mime_type")
+  fileSize           Int      @map("file_size")
+  checksum           String
+  pageCount          Int?     @map("page_count")
+  uploadedAt         DateTime @default(now()) @map("uploaded_at") @db.Timestamptz(3)
+
+  organization     Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  attendanceImport AttendanceImport @relation(fields: [attendanceImportId], references: [id], onDelete: Restrict)
+
+  @@index([attendanceImportId])
+  @@index([organizationId])
+  @@map("attendance_documents")
+}
+
+model AttendanceAIJob {
+  id                 String                @id @default(uuid(7)) @db.Uuid
+  organizationId     String                @map("organization_id") @db.Uuid
+  attendanceImportId String                @map("attendance_import_id") @db.Uuid
+  provider           String
+  model              String
+  status             AttendanceAIJobStatus @default(QUEUED)
+  attempts           Int                   @default(0)
+  errorMessage       String?               @map("error_message")
+  startedAt          DateTime?             @map("started_at") @db.Timestamptz(3)
+  completedAt        DateTime?             @map("completed_at") @db.Timestamptz(3)
+  createdAt          DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization     Organization           @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  attendanceImport AttendanceImport       @relation(fields: [attendanceImportId], references: [id], onDelete: Restrict)
+  extractions      AttendanceExtraction[]
+
+  @@index([attendanceImportId])
+  @@index([organizationId, status])
+  @@map("attendance_ai_jobs")
+}
+
+model AttendanceExtraction {
+  id                 String   @id @default(uuid(7)) @db.Uuid
+  organizationId     String   @map("organization_id") @db.Uuid
+  attendanceImportId String   @map("attendance_import_id") @db.Uuid
+  jobId              String?  @map("job_id") @db.Uuid
+  extractionVersion  Int      @map("extraction_version")
+  /// Exactly what the provider returned. Never edited.
+  rawResponse        Json?    @map("raw_response")
+  /// Server-validated and normalized result.
+  normalizedResult   Json?    @map("normalized_result")
+  confidenceSummary  Json?    @map("confidence_summary")
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization     Organization                 @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  attendanceImport AttendanceImport             @relation(fields: [attendanceImportId], references: [id], onDelete: Restrict)
+  job              AttendanceAIJob?             @relation(fields: [jobId], references: [id], onDelete: SetNull)
+  records          AttendanceExtractionRecord[]
+
+  @@unique([attendanceImportId, extractionVersion])
+  @@map("attendance_extractions")
+}
+
+model AttendanceExtractionRecord {
+  id               String    @id @default(uuid(7)) @db.Uuid
+  organizationId   String    @map("organization_id") @db.Uuid
+  extractionId     String    @map("extraction_id") @db.Uuid
+  workDate         DateTime  @map("work_date") @db.Date
+  clockIn          DateTime? @map("clock_in") @db.Timestamptz(3)
+  clockOut         DateTime? @map("clock_out") @db.Timestamptz(3)
+  /// Every punch in the source, in order, with its own confidence.
+  punches          Json      @default("[]")
+  sourcePage       Int?      @map("source_page")
+  sourceRow        Int?      @map("source_row")
+  confidence       Float
+  uncertaintyNotes String?   @map("uncertainty_notes")
+
+  organization Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  extraction   AttendanceExtraction @relation(fields: [extractionId], references: [id], onDelete: Restrict)
+
+  @@index([extractionId])
+  @@map("attendance_extraction_records")
+}
+
+model AttendanceReconciliation {
+  id                  String                 @id @default(uuid(7)) @db.Uuid
+  organizationId      String                 @map("organization_id") @db.Uuid
+  attendanceImportId  String                 @map("attendance_import_id") @db.Uuid
+  employeeId          String                 @map("employee_id") @db.Uuid
+  /// Published schedule and version used for this analysis. Never silently replaced.
+  scheduleId          String                 @map("schedule_id") @db.Uuid
+  scheduleVersion     Int                    @map("schedule_version")
+  schedulePublishedAt DateTime?              @map("schedule_published_at") @db.Timestamptz(3)
+  /// Shift template snapshots, leave and adjustment references used at analysis time.
+  analysisSnapshot    Json?                  @map("analysis_snapshot")
+  analysisVersion     Int                    @default(1) @map("analysis_version")
+  status              AttendanceReviewStatus @default(IMPORTED)
+  submittedById       String?                @map("submitted_by_id") @db.Uuid
+  approvedById        String?                @map("approved_by_id") @db.Uuid
+  approvedAt          DateTime?              @map("approved_at") @db.Timestamptz(3)
+  returnedReason      String?                @map("returned_reason")
+  createdAt           DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization     Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  attendanceImport AttendanceImport     @relation(fields: [attendanceImportId], references: [id], onDelete: Restrict)
+  employee         Employee             @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  schedule         Schedule             @relation(fields: [scheduleId], references: [id], onDelete: Restrict)
+  records          AttendanceRecord[]
+  approvals        AttendanceApproval[]
+
+  @@index([organizationId, employeeId])
+  @@map("attendance_reconciliations")
+}
+
+model AttendanceRecord {
+  id                       String                 @id @default(uuid(7)) @db.Uuid
+  organizationId           String                 @map("organization_id") @db.Uuid
+  employeeId               String                 @map("employee_id") @db.Uuid
+  attendanceImportId       String                 @map("attendance_import_id") @db.Uuid
+  reconciliationId         String                 @map("reconciliation_id") @db.Uuid
+  scheduleAssignmentId     String?                @map("schedule_assignment_id") @db.Uuid
+  workDate                 DateTime               @map("work_date") @db.Date
+  clockIn                  DateTime?              @map("clock_in") @db.Timestamptz(3)
+  clockOut                 DateTime?              @map("clock_out") @db.Timestamptz(3)
+  actualMinutes            Int?                   @map("actual_minutes")
+  scheduledMinutes         Int?                   @map("scheduled_minutes")
+  lateMinutes              Int                    @default(0) @map("late_minutes")
+  earlyDepartureMinutes    Int                    @default(0) @map("early_departure_minutes")
+  overtimeCandidateMinutes Int                    @default(0) @map("overtime_candidate_minutes")
+  status                   AttendanceReviewStatus @default(DRAFT)
+  createdAt                DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization       Organization             @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  employee           Employee                 @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  attendanceImport   AttendanceImport         @relation(fields: [attendanceImportId], references: [id], onDelete: Restrict)
+  reconciliation     AttendanceReconciliation @relation(fields: [reconciliationId], references: [id], onDelete: Restrict)
+  scheduleAssignment ShiftAssignment?         @relation(fields: [scheduleAssignmentId], references: [id], onDelete: Restrict)
+  discrepancies      AttendanceDiscrepancy[]
+  corrections        AttendanceCorrection[]
+
+  @@index([organizationId, employeeId, workDate])
+  @@map("attendance_records")
+}
+
+model AttendanceDiscrepancy {
+  id                 String   @id @default(uuid(7)) @db.Uuid
+  organizationId     String   @map("organization_id") @db.Uuid
+  attendanceRecordId String   @map("attendance_record_id") @db.Uuid
+  type               String
+  severity           String
+  description        String
+  resolutionStatus   String   @default("OPEN") @map("resolution_status")
+  resolutionNotes    String?  @map("resolution_notes")
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization     Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  attendanceRecord AttendanceRecord @relation(fields: [attendanceRecordId], references: [id], onDelete: Restrict)
+
+  @@index([attendanceRecordId])
+  @@map("attendance_discrepancies")
+}
+
+model AttendanceCorrection {
+  id                 String   @id @default(uuid(7)) @db.Uuid
+  organizationId     String   @map("organization_id") @db.Uuid
+  attendanceRecordId String   @map("attendance_record_id") @db.Uuid
+  fieldName          String   @map("field_name")
+  oldValue           String?  @map("old_value")
+  newValue           String?  @map("new_value")
+  reason             String
+  correctedById      String   @map("corrected_by_id") @db.Uuid
+  correctedAt        DateTime @default(now()) @map("corrected_at") @db.Timestamptz(3)
+
+  organization     Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  attendanceRecord AttendanceRecord @relation(fields: [attendanceRecordId], references: [id], onDelete: Restrict)
+
+  @@index([attendanceRecordId])
+  @@map("attendance_corrections")
+}
+
+model AttendanceApproval {
+  id               String                   @id @default(uuid(7)) @db.Uuid
+  organizationId   String                   @map("organization_id") @db.Uuid
+  reconciliationId String                   @map("reconciliation_id") @db.Uuid
+  action           AttendanceApprovalAction
+  performedById    String                   @map("performed_by_id") @db.Uuid
+  reason           String?
+  createdAt        DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization   Organization             @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  reconciliation AttendanceReconciliation @relation(fields: [reconciliationId], references: [id], onDelete: Restrict)
+
+  @@index([reconciliationId])
+  @@map("attendance_approvals")
 }

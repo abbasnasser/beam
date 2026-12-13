@@ -55,6 +55,10 @@ export const ORGANIZATION_PERMISSIONS = {
   SCHEDULES_MANAGE_STAFFING: "schedules:manage_staffing_requirements",
   SCHEDULES_MANAGE_AVAILABILITY: "schedules:manage_availability",
   LEAVE_MANAGE: "leave:manage",
+  ATTENDANCE_VIEW: "attendance:view",
+  ATTENDANCE_UPLOAD: "attendance:upload",
+  ATTENDANCE_REVIEW: "attendance:review",
+  ATTENDANCE_APPROVE: "attendance:approve",
 } as const;
 
 export const PERMISSIONS = { ...PLATFORM_PERMISSIONS, ...ORGANIZATION_PERMISSIONS } as const;
@@ -102,6 +106,10 @@ export const PERMISSION_DESCRIPTIONS: Record<Permission, string> = {
   "schedules:manage_staffing_requirements": "Configure staffing requirements",
   "schedules:manage_availability": "Set employee availability and rest rules",
   "leave:manage": "Record and decide leave requests",
+  "attendance:view": "View attendance imports and reconciliations",
+  "attendance:upload": "Upload attendance documents for an employee",
+  "attendance:review": "Correct and submit attendance reconciliations",
+  "attendance:approve": "Approve or return attendance reconciliations",
   "compensation:view": "View current salaries, components and assignments",
   "compensation:create": "Create components and assignments, and record a first salary",
   "compensation:update": "Change salaries, components and assignments",
