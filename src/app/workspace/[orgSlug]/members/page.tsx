@@ -40,7 +40,7 @@ export default async function MembersPage({ params }: PageProps<"/workspace/[org
         description="People with access to this workspace."
         breadcrumbs={breadcrumbs}
       />
-      <div className="rounded-xl border bg-card">
+      <div className="overflow-hidden rounded-2xl border bg-card">
         <Table>
           <TableHeader>
             <TableRow>

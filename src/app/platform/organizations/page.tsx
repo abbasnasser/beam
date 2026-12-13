@@ -65,7 +65,7 @@ export default async function OrganizationsPage() {
           }
         />
       ) : (
-        <div className="rounded-xl border bg-card">
+        <div className="overflow-hidden rounded-2xl border bg-card">
           <Table>
             <TableHeader>
               <TableRow>

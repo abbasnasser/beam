@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 
 import { PageContainer } from "@/components/layout/page-container";
 import { PageHeader } from "@/components/layout/page-header";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { StatCard } from "@/components/shared/stat-card";
 import { getDb } from "@/lib/db";
 import { hasTenantPermission, PERMISSIONS } from "@/lib/permissions";
 import { getTenantContext } from "@/lib/tenancy/server";
@@ -24,22 +24,13 @@ export default async function WorkspaceOverviewPage({ params }: PageProps<"/work
         breadcrumbs={[{ label: ctx.organizationName }]}
       />
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <Card>
-          <CardHeader>
-            <CardDescription>Your role</CardDescription>
-            <CardTitle className="text-lg">{ctx.roles.length ? ctx.roles.join(", ") : "Member"}</CardTitle>
-          </CardHeader>
-          <CardContent className="text-sm text-muted-foreground">
-            {ctx.permissions.size} permission{ctx.permissions.size === 1 ? "" : "s"} in this organization.
-          </CardContent>
-        </Card>
+        <StatCard
+          label="Your role"
+          value={<span className="text-2xl">{ctx.roles.length ? ctx.roles.join(", ") : "Member"}</span>}
+          hint={`${ctx.permissions.size} permission${ctx.permissions.size === 1 ? "" : "s"} in this organization.`}
+        />
         {memberCount !== null ? (
-          <Card>
-            <CardHeader>
-              <CardDescription>Members</CardDescription>
-              <CardTitle className="text-3xl tabular-nums">{memberCount}</CardTitle>
-            </CardHeader>
-          </Card>
+          <StatCard label="Members" value={memberCount} hint="People with access" />
         ) : null}
       </div>
     </PageContainer>
