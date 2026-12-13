@@ -92,6 +92,41 @@ enum EmployeeEventType {
   PORTAL_ACCESS_CHANGED
   ACCOUNT_REVOKED
   ARCHIVED
+  COMPENSATION_CHANGED
+  COMPONENT_ASSIGNED
+  COMPONENT_ENDED
+}
+
+enum SalaryType {
+  MONTHLY
+  HOURLY
+  DAILY
+  CUSTOM
+}
+
+enum CompensationStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum ComponentType {
+  ALLOWANCE
+  DEDUCTION
+}
+
+enum CalculationMethod {
+  FIXED_AMOUNT
+  PER_HOUR
+  PER_DAY
+  PERCENTAGE
+  MULTIPLIER
+  FORMULA
+}
+
+enum RoundingMode {
+  HALF_UP
+  DOWN
+  UP
 }
 
 // ---------------------------------------------------------------------------
@@ -206,16 +241,20 @@ model Organization {
   updatedAt DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
   deletedAt DateTime?          @map("deleted_at") @db.Timestamptz(3)
 
-  settings                      OrganizationSettings?
-  memberships                   OrganizationMembership[]
-  roles                         Role[]
-  userRoles                     UserRole[]
-  auditLogs                     AuditLog[]
-  departments                   Department[]
-  jobTypes                      JobType[]
-  employees                     Employee[]
-  employeeDepartmentAssignments EmployeeDepartmentAssignment[]
-  employeeEvents                EmployeeEvent[]
+  settings                        OrganizationSettings?
+  memberships                     OrganizationMembership[]
+  roles                           Role[]
+  userRoles                       UserRole[]
+  auditLogs                       AuditLog[]
+  departments                     Department[]
+  jobTypes                        JobType[]
+  employees                       Employee[]
+  employeeDepartmentAssignments   EmployeeDepartmentAssignment[]
+  employeeEvents                  EmployeeEvent[]
+  compensationProfiles            CompensationProfile[]
+  compensationComponents          CompensationComponent[]
+  compensationRules               CompensationRule[]
+  employeeCompensationAssignments EmployeeCompensationAssignment[]
 
   @@index([status])
   @@map("organizations")
@@ -236,6 +275,12 @@ model OrganizationSettings {
   employeeNumberPrefix          String         @default("EMP") @map("employee_number_prefix")
   employeeNumberDigits          Int            @default(4) @map("employee_number_digits") @db.SmallInt
   defaultEmploymentType         EmploymentType @default(FULL_TIME) @map("default_employment_type")
+  /// Compensation defaults.
+  availableCurrencies           String[]       @default(["USD"]) @map("available_currencies")
+  enabledSalaryTypes            SalaryType[]   @default([MONTHLY, HOURLY, DAILY, CUSTOM]) @map("enabled_salary_types")
+  /// Used to derive hourly and daily rates from a monthly salary.
+  standardMonthlyHours          Decimal        @default(160) @map("standard_monthly_hours") @db.Decimal(6, 2)
+  standardDailyHours            Decimal        @default(8) @map("standard_daily_hours") @db.Decimal(4, 2)
   createdAt                     DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt                     DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -428,12 +473,14 @@ model Employee {
   createdAt                DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt                DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  organization          Organization                   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  jobType               JobType?                       @relation(fields: [jobTypeId], references: [id], onDelete: Restrict)
-  membership            OrganizationMembership?        @relation(fields: [membershipId], references: [id], onDelete: SetNull)
-  managedDepartments    Department[]                   @relation("DepartmentManager")
-  departmentAssignments EmployeeDepartmentAssignment[]
-  events                EmployeeEvent[]
+  organization            Organization                     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  jobType                 JobType?                         @relation(fields: [jobTypeId], references: [id], onDelete: Restrict)
+  membership              OrganizationMembership?          @relation(fields: [membershipId], references: [id], onDelete: SetNull)
+  managedDepartments      Department[]                     @relation("DepartmentManager")
+  departmentAssignments   EmployeeDepartmentAssignment[]
+  events                  EmployeeEvent[]
+  compensationProfiles    CompensationProfile[]
+  compensationAssignments EmployeeCompensationAssignment[]
 
   @@unique([organizationId, employeeNumber])
   @@index([organizationId, employmentStatus])
@@ -489,6 +536,118 @@ model EmployeeEvent {
   @@index([employeeId, createdAt(sort: Desc)])
   @@index([organizationId, createdAt(sort: Desc)])
   @@map("employee_events")
+}
+
+// ---------------------------------------------------------------------------
+// Compensation (Phase 2, compensation slice). Amounts are Decimal, never Float.
+// Salary history is the set of CompensationProfile rows: a change closes the
+// previous row and opens a new one, so nothing is overwritten.
+// Amounts are never written to EmployeeEvent or audit metadata.
+// ---------------------------------------------------------------------------
+
+model CompensationProfile {
+  id             String             @id @default(uuid(7)) @db.Uuid
+  organizationId String             @map("organization_id") @db.Uuid
+  employeeId     String             @map("employee_id") @db.Uuid
+  salaryType     SalaryType         @map("salary_type")
+  baseAmount     Decimal            @map("base_amount") @db.Decimal(14, 2)
+  currency       String             @db.Char(3)
+  effectiveFrom  DateTime           @map("effective_from") @db.Date
+  /// Inclusive last day; null while open.
+  effectiveUntil DateTime?          @map("effective_until") @db.Date
+  status         CompensationStatus @default(ACTIVE)
+  createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  employee     Employee     @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@index([employeeId, effectiveFrom])
+  @@index([organizationId])
+  @@map("compensation_profiles")
+}
+
+/// An allowance or deduction the organization defines (e.g. night allowance).
+model CompensationComponent {
+  id                  String             @id @default(uuid(7)) @db.Uuid
+  organizationId      String             @map("organization_id") @db.Uuid
+  name                String
+  /// Unique per organization; fixed after creation.
+  code                String
+  description         String?
+  componentType       ComponentType      @map("component_type")
+  calculationMethod   CalculationMethod  @map("calculation_method")
+  defaultValue        Decimal            @map("default_value") @db.Decimal(14, 4)
+  currency            String             @db.Char(3)
+  taxable             Boolean            @default(false)
+  /// Whether an employee assignment may override the calculation method.
+  allowMethodOverride Boolean            @default(false) @map("allow_method_override")
+  status              CompensationStatus @default(ACTIVE)
+  createdAt           DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization                     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  rules        CompensationRule[]
+  assignments  EmployeeCompensationAssignment[]
+
+  @@unique([organizationId, code])
+  @@index([organizationId, status])
+  @@map("compensation_components")
+}
+
+/// A structured formula rule for a FORMULA component. The formula is parsed by a
+/// safe expression parser (src/lib/calculation), never evaluated as code.
+model CompensationRule {
+  id             String             @id @default(uuid(7)) @db.Uuid
+  organizationId String             @map("organization_id") @db.Uuid
+  componentId    String             @map("component_id") @db.Uuid
+  name           String
+  formula        String
+  /// Variables the formula reads; checked against the allowed set on save.
+  inputVariables String[]           @map("input_variables")
+  /// Structured conditions, all of which must hold: [{ variable, operator, value }].
+  conditions     Json               @default("[]")
+  roundingMode   RoundingMode       @default(HALF_UP) @map("rounding_mode")
+  roundingScale  Int                @default(2) @map("rounding_scale") @db.SmallInt
+  /// Lower number is evaluated first. The first matching rule wins.
+  priority       Int                @default(100) @db.SmallInt
+  effectiveFrom  DateTime           @map("effective_from") @db.Date
+  effectiveUntil DateTime?          @map("effective_until") @db.Date
+  status         CompensationStatus @default(ACTIVE)
+  createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization          @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  component    CompensationComponent @relation(fields: [componentId], references: [id], onDelete: Restrict)
+
+  @@index([componentId, status, priority])
+  @@index([organizationId])
+  @@map("compensation_rules")
+}
+
+/// A component applied to one employee, with the employee's own value. Overrides
+/// live here, so the component's defaults are never changed by an assignment.
+model EmployeeCompensationAssignment {
+  id                        String             @id @default(uuid(7)) @db.Uuid
+  organizationId            String             @map("organization_id") @db.Uuid
+  employeeId                String             @map("employee_id") @db.Uuid
+  componentId               String             @map("component_id") @db.Uuid
+  assignedValue             Decimal            @map("assigned_value") @db.Decimal(14, 4)
+  calculationMethodOverride CalculationMethod? @map("calculation_method_override")
+  effectiveFrom             DateTime           @map("effective_from") @db.Date
+  /// Inclusive last day; null while open.
+  effectiveUntil            DateTime?          @map("effective_until") @db.Date
+  status                    CompensationStatus @default(ACTIVE)
+  createdAt                 DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt                 DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization          @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  employee     Employee              @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  component    CompensationComponent @relation(fields: [componentId], references: [id], onDelete: Restrict)
+
+  @@index([employeeId, componentId, effectiveFrom])
+  @@index([organizationId])
+  @@map("employee_compensation_assignments")
 }
 
 // ---------------------------------------------------------------------------

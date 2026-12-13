@@ -35,6 +35,11 @@ export const ORGANIZATION_PERMISSIONS = {
   DEPARTMENTS_MANAGE: "departments:manage",
   JOB_TYPES_VIEW: "job_types:view",
   JOB_TYPES_MANAGE: "job_types:manage",
+  COMPENSATION_VIEW: "compensation:view",
+  COMPENSATION_CREATE: "compensation:create",
+  COMPENSATION_UPDATE: "compensation:update",
+  COMPENSATION_MANAGE_RULES: "compensation:manage_rules",
+  COMPENSATION_VIEW_HISTORY: "compensation:view_history",
 } as const;
 
 export const PERMISSIONS = { ...PLATFORM_PERMISSIONS, ...ORGANIZATION_PERMISSIONS } as const;
@@ -67,6 +72,11 @@ export const PERMISSION_DESCRIPTIONS: Record<Permission, string> = {
   "departments:manage": "Activate or deactivate departments and assign managers",
   "job_types:view": "View job types",
   "job_types:manage": "Create and configure job types",
+  "compensation:view": "View current salaries, components and assignments",
+  "compensation:create": "Create components and assignments, and record a first salary",
+  "compensation:update": "Change salaries, components and assignments",
+  "compensation:manage_rules": "Create and change formula rules and run previews",
+  "compensation:view_history": "View salary and assignment history",
 };
 
 export const SYSTEM_ROLES = {

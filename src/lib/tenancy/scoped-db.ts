@@ -16,6 +16,10 @@ export const TENANT_SCOPED_MODELS = new Set<Prisma.ModelName>([
   "Employee",
   "EmployeeDepartmentAssignment",
   "EmployeeEvent",
+  "CompensationProfile",
+  "CompensationComponent",
+  "CompensationRule",
+  "EmployeeCompensationAssignment",
 ]);
 
 type Args = { where?: Record<string, unknown>; data?: unknown; create?: Record<string, unknown> };

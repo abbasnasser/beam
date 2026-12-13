@@ -16,6 +16,12 @@ import { listDepartments } from "@/modules/departments/service";
 import { listJobTypes } from "@/modules/job-types/service";
 import { listMembers } from "@/modules/identity/service";
 import { getEmployee, getWorkforceSettings, listEmployeeHistory } from "@/modules/workforce/service";
+import {
+  getCompensationSettings,
+  getEmployeeCompensation,
+  listCompensationComponents,
+} from "@/modules/compensation/service";
+import { assignComponentAction, endAssignmentAction, recordSalaryAction } from "../../_compensation/actions";
 
 import { ActionForm } from "../../_workforce/action-form";
 import {
@@ -42,6 +48,21 @@ import {
 } from "../../_workforce/format";
 
 export const metadata: Metadata = { title: "Employee" };
+
+const SALARY_TYPE_LABEL: Record<string, string> = {
+  MONTHLY: "Monthly",
+  HOURLY: "Hourly",
+  DAILY: "Daily",
+  CUSTOM: "Custom",
+};
+
+const CALCULATION_METHOD_OPTIONS = [
+  { value: "FIXED_AMOUNT", label: "Fixed amount" },
+  { value: "PER_HOUR", label: "Per hour" },
+  { value: "PER_DAY", label: "Per day" },
+  { value: "PERCENTAGE", label: "Percentage of salary" },
+  { value: "MULTIPLIER", label: "Multiplier of salary" },
+];
 
 const TABS = [
   "overview",
@@ -122,6 +143,14 @@ export default async function EmployeePage({
     tab === "history" ? listEmployeeHistory(db, ctx, employeeId) : Promise.resolve([]),
   ]);
 
+  const canViewCompensation = hasTenantPermission(ctx, PERMISSIONS.COMPENSATION_VIEW);
+  const canCreateCompensation = hasTenantPermission(ctx, PERMISSIONS.COMPENSATION_CREATE);
+  const canUpdateCompensation = hasTenantPermission(ctx, PERMISSIONS.COMPENSATION_UPDATE);
+  const canViewCompensationHistory = hasTenantPermission(ctx, PERMISSIONS.COMPENSATION_VIEW_HISTORY);
+  const compensation = canViewCompensation ? await getEmployeeCompensation(db, ctx, employeeId) : null;
+  const compensationComponents = canViewCompensation ? await listCompensationComponents(db, ctx) : [];
+  const compensationSettings = canViewCompensation ? await getCompensationSettings(db, ctx) : null;
+
   const name = fullName(employee);
   const archived = Boolean(employee.archivedAt);
   const primary = employee.departmentAssignments.find((a) => a.isPrimary && !a.endDate);
@@ -173,8 +202,24 @@ export default async function EmployeePage({
             />
             <StatCard
               label="Base salary"
-              value={<span className="text-2xl">Not set</span>}
-              hint="Compensation profiles arrive in the next slice"
+              value={
+                canViewCompensation ? (
+                  <span className="text-2xl">
+                    {compensation?.current
+                      ? `${compensation.current.baseAmount.toFixed(2)} ${compensation.current.currency}`
+                      : "Not set"}
+                  </span>
+                ) : (
+                  <span className="text-2xl">Restricted</span>
+                )
+              }
+              hint={
+                canViewCompensation
+                  ? compensation?.current
+                    ? `Since ${formatDay(compensation.current.effectiveFrom)}`
+                    : "No salary recorded yet"
+                  : "Requires compensation access"
+              }
             />
             <StatCard
               label="Account status"
@@ -558,11 +603,210 @@ export default async function EmployeePage({
         </div>
       ) : null}
 
-      {tab === "compensation" || tab === "documents" ? (
+      {tab === "compensation" ? (
+        !canViewCompensation || !compensation || !compensationSettings ? (
+          <div className="rounded-2xl border border-dashed bg-card p-5 text-sm text-muted-foreground">
+            Compensation is restricted. You need compensation access to view salaries for this employee.
+          </div>
+        ) : (
+          <div className="grid gap-4 xl:grid-cols-2">
+            <div className="rounded-2xl border bg-card p-5 text-sm">
+              <h2 className="mb-3 font-medium">Current salary</h2>
+              {compensation.current ? (
+                <dl className="grid grid-cols-2 gap-y-2">
+                  <dt className="text-muted-foreground">Amount</dt>
+                  <dd className="font-medium">
+                    {compensation.current.baseAmount.toFixed(2)} {compensation.current.currency}
+                  </dd>
+                  <dt className="text-muted-foreground">Basis</dt>
+                  <dd>{SALARY_TYPE_LABEL[compensation.current.salaryType]}</dd>
+                  <dt className="text-muted-foreground">In effect since</dt>
+                  <dd>{formatDay(compensation.current.effectiveFrom)}</dd>
+                </dl>
+              ) : (
+                <p className="text-muted-foreground">No salary recorded yet.</p>
+              )}
+            </div>
+
+            {canCreateCompensation || canUpdateCompensation ? (
+              <ActionForm
+                action={recordSalaryAction.bind(null, ctx.organizationSlug, employee.id)}
+                title={compensation.current ? "Change salary" : "Record salary"}
+                description="A change closes the current salary the day before this one starts. Earlier salaries stay in the history."
+                submitLabel="Save salary"
+                disabled={archived}
+                fields={[
+                  {
+                    name: "salaryType",
+                    label: "Basis",
+                    kind: "select",
+                    required: true,
+                    defaultValue:
+                      compensation.current?.salaryType ?? compensationSettings.enabledSalaryTypes[0],
+                    options: compensationSettings.enabledSalaryTypes.map((value) => ({
+                      value,
+                      label: SALARY_TYPE_LABEL[value] ?? value,
+                    })),
+                  },
+                  {
+                    name: "baseAmount",
+                    label: "Amount",
+                    kind: "number",
+                    required: true,
+                    defaultValue: compensation.current?.baseAmount.toFixed(2),
+                  },
+                  {
+                    name: "currency",
+                    label: "Currency",
+                    kind: "select",
+                    required: true,
+                    defaultValue:
+                      compensation.current?.currency ?? compensationSettings.availableCurrencies[0],
+                    options: compensationSettings.availableCurrencies.map((c) => ({ value: c, label: c })),
+                  },
+                  { name: "effectiveFrom", label: "Effective from", kind: "date", required: true },
+                ]}
+              />
+            ) : null}
+
+            <div className="overflow-hidden rounded-2xl border bg-card xl:col-span-2">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Component</TableHead>
+                    <TableHead>Value</TableHead>
+                    <TableHead>Method</TableHead>
+                    <TableHead>From</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {compensation.assignments.map((assignment) => (
+                    <TableRow key={assignment.id}>
+                      <TableCell>
+                        <span className="font-medium">{assignment.component.name}</span>
+                        <span className="ml-2 font-mono text-xs text-muted-foreground">
+                          {assignment.component.code}
+                        </span>
+                      </TableCell>
+                      <TableCell>{assignment.assignedValue.toFixed(2)}</TableCell>
+                      <TableCell className="text-muted-foreground">
+                        {assignment.calculationMethodOverride ?? "Component default"}
+                      </TableCell>
+                      <TableCell className="text-muted-foreground">
+                        {formatDay(assignment.effectiveFrom)}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                  {compensation.assignments.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={4} className="py-8 text-center text-muted-foreground">
+                        No allowances or deductions assigned.
+                      </TableCell>
+                    </TableRow>
+                  ) : null}
+                </TableBody>
+              </Table>
+            </div>
+
+            {canUpdateCompensation ? (
+              <>
+                <ActionForm
+                  action={assignComponentAction.bind(null, ctx.organizationSlug, employee.id)}
+                  title="Assign component"
+                  description="The value here is this employee's own. It does not change the component default. Periods for the same component cannot overlap."
+                  submitLabel="Assign"
+                  disabled={archived}
+                  fields={[
+                    {
+                      name: "componentId",
+                      label: "Component",
+                      kind: "select",
+                      required: true,
+                      options: compensationComponents
+                        .filter((c) => c.status === "ACTIVE")
+                        .map((c) => ({ value: c.id, label: `${c.name} (${c.code})` })),
+                      placeholder: "Choose a component",
+                    },
+                    { name: "assignedValue", label: "Value", kind: "number", required: true },
+                    {
+                      name: "calculationMethodOverride",
+                      label: "Method override",
+                      kind: "select",
+                      options: CALCULATION_METHOD_OPTIONS,
+                      placeholder: "Use component default",
+                      hint: "Only for components that allow an override.",
+                    },
+                    { name: "effectiveFrom", label: "Effective from", kind: "date", required: true },
+                  ]}
+                />
+                <ActionForm
+                  action={endAssignmentAction.bind(null, ctx.organizationSlug, employee.id)}
+                  title="End an assignment"
+                  description="Ends an open allowance or deduction on the last day it applies."
+                  submitLabel="End assignment"
+                  disabled={archived || compensation.assignments.length === 0}
+                  fields={[
+                    {
+                      name: "assignmentId",
+                      label: "Assignment",
+                      kind: "select",
+                      required: true,
+                      options: compensation.assignments.map((a) => ({
+                        value: a.id,
+                        label: `${a.component.name} from ${formatDay(a.effectiveFrom)}`,
+                      })),
+                      placeholder: "Choose an assignment",
+                    },
+                    { name: "effectiveUntil", label: "Last day", kind: "date", required: true },
+                  ]}
+                />
+              </>
+            ) : null}
+
+            {canViewCompensationHistory ? (
+              <div className="overflow-hidden rounded-2xl border bg-card xl:col-span-2">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>From</TableHead>
+                      <TableHead>Until</TableHead>
+                      <TableHead>Basis</TableHead>
+                      <TableHead>Amount</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {compensation.history.map((profile) => (
+                      <TableRow key={profile.id}>
+                        <TableCell>{formatDay(profile.effectiveFrom)}</TableCell>
+                        <TableCell className="text-muted-foreground">
+                          {profile.effectiveUntil ? formatDay(profile.effectiveUntil) : "Current"}
+                        </TableCell>
+                        <TableCell className="text-muted-foreground">
+                          {SALARY_TYPE_LABEL[profile.salaryType]}
+                        </TableCell>
+                        <TableCell>
+                          {profile.baseAmount.toFixed(2)} {profile.currency}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                    {compensation.history.length === 0 ? (
+                      <TableRow>
+                        <TableCell colSpan={4} className="py-8 text-center text-muted-foreground">
+                          No salary history yet.
+                        </TableCell>
+                      </TableRow>
+                    ) : null}
+                  </TableBody>
+                </Table>
+              </div>
+            ) : null}
+          </div>
+        )
+      ) : null}
+
+      {tab === "documents" ? (
         <div className="rounded-2xl border border-dashed bg-card p-6 text-sm text-muted-foreground">
-          {tab === "compensation"
-            ? "Compensation profiles, allowances and deductions are the next Phase 2 slice. Nothing is calculated or paid from this screen."
-            : "Document uploads are the next Phase 2 slice. Nothing is uploaded from this screen yet."}{" "}
+          Document uploads are the next Phase 2 slice. Nothing is uploaded from this screen yet.{" "}
           <Link href={`${base}/employees/${employee.id}`} className="underline underline-offset-4">
             Back to overview
           </Link>

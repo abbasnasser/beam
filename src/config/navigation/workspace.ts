@@ -1,4 +1,5 @@
 import {
+  BanknoteIcon,
   BriefcaseIcon,
   Building2Icon,
   IdCardIcon,
@@ -39,6 +40,12 @@ export const workspaceNavigation: readonly NavSection[] = [
         segment: "job-types",
         icon: BriefcaseIcon,
         permission: ORGANIZATION_PERMISSIONS.JOB_TYPES_VIEW,
+      },
+      {
+        title: "Compensation",
+        segment: "compensation",
+        icon: BanknoteIcon,
+        permission: ORGANIZATION_PERMISSIONS.COMPENSATION_VIEW,
       },
     ],
   },
