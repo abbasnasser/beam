@@ -4,7 +4,6 @@ import { revalidatePath } from "next/cache";
 
 import { formValues, runFormAction, type FormState } from "@/lib/actions/form-state";
 import { getDb } from "@/lib/db";
-import { AppError } from "@/lib/errors/app-error";
 import { requireApiTenantContext } from "@/lib/tenancy/server";
 import {
   addAssignment,
@@ -15,7 +14,6 @@ import {
   decideLeaveRequest,
   setEmployeeAvailability,
   createRevision,
-  generateProposal,
   publishSchedule,
   removeAssignment,
   returnSchedule,
@@ -117,26 +115,6 @@ export async function toggleLockAction(
       revalidatePath(`${base(orgSlug)}/schedules/${scheduleId}`);
     },
     locked ? "Shift locked." : "Shift unlocked.",
-  );
-}
-
-export async function generateAction(
-  orgSlug: string,
-  scheduleId: string,
-  _previous: FormState,
-): Promise<FormState> {
-  return runFormAction(
-    "Generating proposal",
-    async (meta) => {
-      const ctx = await requireApiTenantContext(orgSlug);
-      const outcome = await generateProposal(getDb(), ctx, scheduleId, {}, { meta });
-      revalidatePath(`${base(orgSlug)}/schedules/${scheduleId}`);
-      if (outcome.infeasible)
-        throw new AppError("CONFLICT", outcome.message ?? "No feasible roster with these rules.");
-      if (outcome.proposal === null)
-        throw new AppError("CONFLICT", outcome.message ?? "The proposal was not saved.");
-    },
-    "Proposal saved as a draft. Review it before submitting.",
   );
 }
 

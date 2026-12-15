@@ -2,8 +2,7 @@ import { nextDay } from "./time";
 
 /**
  * Centralized hard-constraint checks. Used to validate manual edits and every
- * solver result, so a bad assignment is reported instead of saved.
- * Hard rules here must match the rules in services/scheduler.
+ * deterministic result, so a bad assignment is reported instead of saved.
  */
 
 export interface ProposedShift {

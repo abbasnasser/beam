@@ -1,7 +1,7 @@
 /**
  * Phase 3 scheduling (service layer, real PostgreSQL): templates, monthly
  * schedules, constraint-checked edits, approval and publishing, versioning,
- * solver proposals (fake solver here), employee access and tenant isolation.
+ * employee access and tenant isolation.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -18,7 +18,6 @@ import {
   createShiftTemplate,
   createStaffingRequirement,
   decideLeaveRequest,
-  generateProposal,
   getSchedule,
   listMySchedule,
   publishSchedule,
@@ -42,7 +41,6 @@ import {
 
 let db: PrismaClient;
 beforeAll(() => {
-  process.env.SCHEDULER_TOKEN ??= "test-scheduler-token-0123456789";
   db = createPrismaClient({ connectionString: process.env.DATABASE_URL! });
 });
 afterAll(async () => {
@@ -405,172 +403,6 @@ describe("Approval, publishing and versions", () => {
     await publishSchedule(db, approverCtx, revision.id);
     expect((await db.schedule.findUniqueOrThrow({ where: { id: schedule.id } })).status).toBe("ARCHIVED");
     expect(await db.scheduleApproval.count({ where: { scheduleId: schedule.id } })).toBeGreaterThan(0);
-  });
-});
-
-describe("Solver proposals", () => {
-  /** A fake solver that assigns the first employee to each required day. */
-  function fakeSolver(
-    assignments: (problem: {
-      employees: { id: string }[];
-      requirements: { date: string; templateId: string }[];
-    }) => unknown[],
-    status = "FEASIBLE",
-  ) {
-    return (async (_url: string, init: RequestInit) => {
-      const problem = JSON.parse(String(init.body));
-      return new Response(
-        JSON.stringify({
-          status,
-          durationMs: 5,
-          objective: 0,
-          assignments: assignments(problem),
-          shortages: [],
-          unassignedEmployeeIds: [],
-          stats: {},
-          message: null,
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      );
-    }) as unknown as typeof fetch;
-  }
-
-  it("saves a proposal as a draft, marks it generated, and never approves it", async () => {
-    const { adminCtx, department, employees, day, schedule } = await (async () => {
-      const setup = await setupOrg();
-      const deptStaff = await departmentWithStaff(setup.adminCtx, 2);
-      const dayT = await template(setup.adminCtx);
-      await createStaffingRequirement(db, setup.adminCtx, deptStaff.department.id, {
-        shiftTemplateId: dayT.id,
-        minHeadcount: 1,
-      });
-      const sched = await createSchedule(db, setup.adminCtx, {
-        departmentId: deptStaff.department.id,
-        year: 2026,
-        month: 12,
-      });
-      return {
-        ...setup,
-        department: deptStaff.department,
-        employees: deptStaff.employees,
-        day: dayT,
-        schedule: sched,
-        adminCtx: setup.adminCtx,
-      };
-    })();
-
-    const outcome = await generateProposal(
-      db,
-      adminCtx,
-      schedule.id,
-      {},
-      {
-        solver: fakeSolver((problem) => [
-          { employeeId: problem.employees[0]!.id, date: "2026-12-02", templateId: day.id },
-        ]),
-      },
-    );
-    expect(outcome.infeasible).toBe(false);
-    const after = await db.schedule.findUniqueOrThrow({ where: { id: schedule.id } });
-    expect(after.status).toBe("DRAFT");
-    const rows = await db.shiftAssignment.findMany({ where: { scheduleId: schedule.id } });
-    expect(rows).toHaveLength(1);
-    expect(rows[0]!.source).toBe("GENERATED");
-    expect(department.id).toBeDefined();
-    expect(employees.length).toBeGreaterThan(0);
-  });
-
-  it("keeps locked assignments when a proposal replaces the rest", async () => {
-    const setup = await setupOrg();
-    const { department, employees } = await departmentWithStaff(setup.adminCtx, 2);
-    const dayT = await template(setup.adminCtx);
-    const schedule = await createSchedule(db, setup.adminCtx, {
-      departmentId: department.id,
-      year: 2026,
-      month: 12,
-    });
-    const locked = await addAssignment(db, setup.adminCtx, schedule.id, {
-      employeeId: employees[1]!.id,
-      shiftTemplateId: dayT.id,
-      workDate: "2026-12-04",
-    });
-    await setAssignmentLock(db, setup.adminCtx, locked.id, true);
-
-    await generateProposal(
-      db,
-      setup.adminCtx,
-      schedule.id,
-      {},
-      {
-        solver: fakeSolver(() => [
-          { employeeId: employees[1]!.id, date: "2026-12-04", templateId: dayT.id },
-          { employeeId: employees[0]!.id, date: "2026-12-06", templateId: dayT.id },
-        ]),
-      },
-    );
-    const rows = await db.shiftAssignment.findMany({ where: { scheduleId: schedule.id } });
-    expect(rows.find((r) => r.id === locked.id)).toBeDefined();
-    expect(
-      rows.some(
-        (r) => r.employeeId === employees[0]!.id && r.workDate.toISOString().slice(0, 10) === "2026-12-06",
-      ),
-    ).toBe(true);
-  });
-
-  it("records an infeasible result and changes nothing", async () => {
-    const setup = await setupOrg();
-    const { department, employees } = await departmentWithStaff(setup.adminCtx, 1);
-    const dayT = await template(setup.adminCtx);
-    const schedule = await createSchedule(db, setup.adminCtx, {
-      departmentId: department.id,
-      year: 2026,
-      month: 12,
-    });
-    await addAssignment(db, setup.adminCtx, schedule.id, {
-      employeeId: employees[0]!.id,
-      shiftTemplateId: dayT.id,
-      workDate: "2026-12-02",
-    });
-
-    const outcome = await generateProposal(
-      db,
-      setup.adminCtx,
-      schedule.id,
-      {},
-      {
-        solver: fakeSolver(() => [], "INFEASIBLE"),
-      },
-    );
-    expect(outcome.infeasible).toBe(true);
-    const job = await db.scheduleGenerationJob.findFirstOrThrow({ where: { scheduleId: schedule.id } });
-    expect(job.status).toBe("INFEASIBLE");
-    expect(await db.shiftAssignment.count({ where: { scheduleId: schedule.id } })).toBe(1);
-  });
-
-  it("a proposal that breaks a hard rule is rejected, not saved", async () => {
-    const setup = await setupOrg();
-    const { department, employees } = await departmentWithStaff(setup.adminCtx, 1);
-    const dayT = await template(setup.adminCtx);
-    const schedule = await createSchedule(db, setup.adminCtx, {
-      departmentId: department.id,
-      year: 2026,
-      month: 12,
-    });
-    const outcome = await generateProposal(
-      db,
-      setup.adminCtx,
-      schedule.id,
-      {},
-      {
-        solver: fakeSolver(() => [
-          { employeeId: employees[0]!.id, date: "2026-12-02", templateId: dayT.id },
-          { employeeId: employees[0]!.id, date: "2026-12-02", templateId: dayT.id },
-        ]),
-      },
-    );
-    expect(outcome.proposal).toBeNull();
-    expect(outcome.violations.length).toBeGreaterThan(0);
-    expect(await db.shiftAssignment.count({ where: { scheduleId: schedule.id } })).toBe(0);
   });
 });
 

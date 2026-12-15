@@ -50,4 +50,3 @@ next-env.d.ts
 # Scheduler sidecar
 __pycache__/
 .pytest_cache/
-services/scheduler/.venv/

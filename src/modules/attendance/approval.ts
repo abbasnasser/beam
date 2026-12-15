@@ -287,3 +287,17 @@ export async function getApprovedAttendanceForPayroll(
     approvedAt: r.reconciliation.approvedAt,
   }));
 }
+
+/** Review data for an import: its latest reconciliation, records, discrepancies and approval history. */
+export async function getImportReview(db: PrismaClient, ctx: TenantContext, importId: string) {
+  assertTenantPermission(ctx, PERMISSIONS.ATTENDANCE_VIEW);
+  const scoped = tenantDb(db, ctx);
+  const imp = await scoped.attendanceImport.findFirst({ where: { id: importId } });
+  if (!imp) throw new AppError("NOT_FOUND", "Attendance import not found.");
+  const reconciliation = await scoped.attendanceReconciliation.findFirst({
+    where: { attendanceImportId: importId },
+    orderBy: { createdAt: "desc" },
+  });
+  const review = reconciliation ? await getReconciliationReview(db, ctx, reconciliation.id) : null;
+  return { import: imp, review };
+}
