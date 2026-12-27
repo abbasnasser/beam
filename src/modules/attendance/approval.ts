@@ -235,8 +235,40 @@ export async function returnReconciliation(
   });
 }
 
+/** What makes an attendance record usable by payroll. */
+const approvedForPeriod = (year: number, month: number) => ({
+  status: "APPROVED" as const,
+  reconciliation: {
+    status: "APPROVED" as const,
+    attendanceImport: { periodYear: year, periodMonth: month, cancelledAt: null },
+  },
+});
+
 /**
- * The only attendance source payroll may read: APPROVED reconciliations of non-cancelled imports.
+ * Approved attendance of every employee for one month, for a payroll calculation.
+ * Runs inside the payroll transaction; the payroll service checks the caller's permission.
+ */
+export async function listApprovedAttendanceForPeriod(scoped: Scoped, year: number, month: number) {
+  return scoped.attendanceRecord.findMany({
+    where: approvedForPeriod(year, month),
+    select: {
+      employeeId: true,
+      reconciliationId: true,
+      scheduleAssignmentId: true,
+      workDate: true,
+      clockIn: true,
+      clockOut: true,
+      lateMinutes: true,
+      earlyDepartureMinutes: true,
+      overtimeCandidateMinutes: true,
+      scheduleAssignment: { select: { paidMinutes: true } },
+    },
+    orderBy: [{ workDate: "asc" }, { id: "asc" }],
+  });
+}
+
+/**
+ * Attendance one employee can be paid for: APPROVED reconciliations of non-cancelled imports.
  * Drafts, AI extraction records and unapproved records never appear here.
  */
 export async function getApprovedAttendanceForPayroll(
@@ -249,14 +281,7 @@ export async function getApprovedAttendanceForPayroll(
   assertTenantPermission(ctx, PERMISSIONS.ATTENDANCE_VIEW);
   const scoped = tenantDb(db, ctx);
   const records = await scoped.attendanceRecord.findMany({
-    where: {
-      employeeId,
-      status: "APPROVED",
-      reconciliation: {
-        status: "APPROVED",
-        attendanceImport: { periodYear: year, periodMonth: month, cancelledAt: null },
-      },
-    },
+    where: { employeeId, ...approvedForPeriod(year, month) },
     include: {
       reconciliation: {
         select: {
