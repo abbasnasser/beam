@@ -40,6 +40,12 @@ export const TENANT_SCOPED_MODELS = new Set<Prisma.ModelName>([
   "AttendanceApproval",
   "ScheduleApproval",
   "ScheduleGenerationJob",
+  "PayrollSettings",
+  "PayrollRun",
+  "PayrollItem",
+  "PayrollLine",
+  "PayrollAdjustment",
+  "PayrollApproval",
 ]);
 
 type Args = { where?: Record<string, unknown>; data?: unknown; create?: Record<string, unknown> };

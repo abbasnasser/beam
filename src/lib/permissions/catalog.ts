@@ -59,6 +59,11 @@ export const ORGANIZATION_PERMISSIONS = {
   ATTENDANCE_UPLOAD: "attendance:upload",
   ATTENDANCE_REVIEW: "attendance:review",
   ATTENDANCE_APPROVE: "attendance:approve",
+  PAYROLL_VIEW: "payroll:view",
+  PAYROLL_PREPARE: "payroll:prepare",
+  PAYROLL_APPROVE: "payroll:approve",
+  PAYROLL_EXPORT: "payroll:export",
+  PAYROLL_MANAGE_SETTINGS: "payroll:manage_settings",
 } as const;
 
 export const PERMISSIONS = { ...PLATFORM_PERMISSIONS, ...ORGANIZATION_PERMISSIONS } as const;
@@ -110,6 +115,11 @@ export const PERMISSION_DESCRIPTIONS: Record<Permission, string> = {
   "attendance:upload": "Upload attendance documents for an employee",
   "attendance:review": "Correct and submit attendance reconciliations",
   "attendance:approve": "Approve or return attendance reconciliations",
+  "payroll:view": "View payroll runs, including every amount in them",
+  "payroll:prepare": "Calculate, adjust and submit payroll runs",
+  "payroll:approve": "Approve or return a submitted payroll run",
+  "payroll:export": "Download an approved payroll run",
+  "payroll:manage_settings": "Set the organization's pay rules",
   "compensation:view": "View current salaries, components and assignments",
   "compensation:create": "Create components and assignments, and record a first salary",
   "compensation:update": "Change salaries, components and assignments",

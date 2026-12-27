@@ -277,6 +277,12 @@ model Organization {
   attendanceDiscrepancies         AttendanceDiscrepancy[]
   attendanceCorrections           AttendanceCorrection[]
   attendanceApprovals             AttendanceApproval[]
+  payrollSettings                 PayrollSettings?
+  payrollRuns                     PayrollRun[]
+  payrollItems                    PayrollItem[]
+  payrollLines                    PayrollLine[]
+  payrollAdjustments              PayrollAdjustment[]
+  payrollApprovals                PayrollApproval[]
 
   @@index([status])
   @@map("organizations")
@@ -518,6 +524,7 @@ model Employee {
   attendanceImports         AttendanceImport[]
   attendanceReconciliations AttendanceReconciliation[]
   attendanceRecords         AttendanceRecord[]
+  payrollItems              PayrollItem[]
 
   @@unique([organizationId, employeeNumber])
   @@index([organizationId, employmentStatus])
@@ -1278,4 +1285,188 @@ model AttendanceApproval {
 
   @@index([reconciliationId])
   @@map("attendance_approvals")
+}
+
+// ---------------------------------------------------------------------------
+// Payroll. One run per organization and month. Items and lines are a snapshot:
+// once a run is APPROVED, triggers (migration SQL) reject any change to it.
+// Amounts are Decimal and never go into audit metadata.
+// ---------------------------------------------------------------------------
+
+enum MonthlyShortfallPolicy {
+  PAY_FULL
+  DEDUCT_ABSENCE
+  DEDUCT_ABSENCE_AND_LATENESS
+}
+
+enum PayrollRunStatus {
+  DRAFT
+  PENDING_APPROVAL
+  RETURNED
+  APPROVED
+}
+
+enum PayrollLineKind {
+  BASE
+  OVERTIME
+  ABSENCE
+  LATENESS
+  UNPAID_LEAVE
+  ALLOWANCE
+  DEDUCTION
+}
+
+enum PayrollAdjustmentType {
+  EARNING
+  DEDUCTION
+}
+
+enum PayrollApprovalAction {
+  SUBMITTED
+  APPROVED
+  RETURNED
+}
+
+/// Pay rules chosen by the organization. No row means payroll cannot run yet:
+/// nothing here has a default, because every value changes what people are paid.
+model PayrollSettings {
+  id                     String                 @id @default(uuid(7)) @db.Uuid
+  organizationId         String                 @unique @map("organization_id") @db.Uuid
+  /// Applied to the hourly rate. 0 means overtime is not paid.
+  overtimeMultiplier     Decimal                @map("overtime_multiplier") @db.Decimal(5, 2)
+  /// What missed or shortened shifts do to a monthly salary.
+  monthlyShortfallPolicy MonthlyShortfallPolicy @map("monthly_shortfall_policy")
+  /// Whether approved leave keeps a monthly salary whole.
+  approvedLeavePaid      Boolean                @map("approved_leave_paid")
+  /// Whether fixed components are prorated when they cover part of the month.
+  prorateFixedComponents Boolean                @map("prorate_fixed_components")
+  createdAt              DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt              DateTime               @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@map("payroll_settings")
+}
+
+model PayrollRun {
+  id               String           @id @default(uuid(7)) @db.Uuid
+  organizationId   String           @map("organization_id") @db.Uuid
+  periodYear       Int              @map("period_year") @db.SmallInt
+  periodMonth      Int              @map("period_month") @db.SmallInt
+  status           PayrollRunStatus @default(DRAFT)
+  /// Pay rules and standard hours used by the last calculation.
+  settingsSnapshot Json             @map("settings_snapshot")
+  /// SHA-256 of the calculated result. Submit and approve recompute it, so a run
+  /// whose salaries, attendance or rules changed since must be recalculated.
+  fingerprint      String           @db.Char(64)
+  calculatedAt     DateTime         @map("calculated_at") @db.Timestamptz(3)
+  createdById      String           @map("created_by_id") @db.Uuid
+  submittedById    String?          @map("submitted_by_id") @db.Uuid
+  approvedById     String?          @map("approved_by_id") @db.Uuid
+  approvedAt       DateTime?        @map("approved_at") @db.Timestamptz(3)
+  returnedReason   String?          @map("returned_reason")
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  items        PayrollItem[]
+  approvals    PayrollApproval[]
+
+  @@unique([organizationId, periodYear, periodMonth])
+  @@map("payroll_runs")
+}
+
+/// One employee's pay in a run.
+model PayrollItem {
+  id              String   @id @default(uuid(7)) @db.Uuid
+  organizationId  String   @map("organization_id") @db.Uuid
+  runId           String   @map("run_id") @db.Uuid
+  employeeId      String   @map("employee_id") @db.Uuid
+  /// Null only while the salary for the period is missing or mixes currencies.
+  currency        String?  @db.Char(3)
+  /// Everything earned, less absence, lateness and unpaid leave.
+  grossPay        Decimal  @map("gross_pay") @db.Decimal(14, 2)
+  totalDeductions Decimal  @map("total_deductions") @db.Decimal(14, 2)
+  netPay          Decimal  @map("net_pay") @db.Decimal(14, 2)
+  workedMinutes   Int      @map("worked_minutes")
+  overtimeMinutes Int      @map("overtime_minutes")
+  /// [{ severity: "BLOCKING" | "WARNING", code, message }]
+  issues          Json     @default("[]")
+  /// An excluded employee stays visible in the run but is not paid by it.
+  excludedReason  String?  @map("excluded_reason")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  run          PayrollRun          @relation(fields: [runId], references: [id], onDelete: Restrict)
+  employee     Employee            @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  lines        PayrollLine[]
+  adjustments  PayrollAdjustment[]
+
+  @@unique([runId, employeeId])
+  @@index([organizationId])
+  @@index([employeeId])
+  @@map("payroll_items")
+}
+
+/// One calculated amount. Replaced on every recalculation until the run is approved.
+model PayrollLine {
+  id             String          @id @default(uuid(7)) @db.Uuid
+  organizationId String          @map("organization_id") @db.Uuid
+  itemId         String          @map("item_id") @db.Uuid
+  position       Int             @db.SmallInt
+  kind           PayrollLineKind
+  label          String
+  /// How the amount came about, in words.
+  detail         String
+  /// Signed: positive adds to net pay, negative reduces it.
+  amount         Decimal         @db.Decimal(14, 2)
+  /// Copied from the component. Payroll does not calculate tax.
+  taxable        Boolean?
+  /// Ids of the salary, component assignment and rule behind the amount.
+  source         Json            @default("{}")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  item         PayrollItem  @relation(fields: [itemId], references: [id], onDelete: Restrict)
+
+  @@unique([itemId, position])
+  @@index([organizationId])
+  @@map("payroll_lines")
+}
+
+/// A manual correction with a reason. Kept when the run is recalculated.
+model PayrollAdjustment {
+  id             String                @id @default(uuid(7)) @db.Uuid
+  organizationId String                @map("organization_id") @db.Uuid
+  itemId         String                @map("item_id") @db.Uuid
+  type           PayrollAdjustmentType
+  /// Always positive; `type` gives the direction.
+  amount         Decimal               @db.Decimal(14, 2)
+  reason         String
+  createdById    String                @map("created_by_id") @db.Uuid
+  createdAt      DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  item         PayrollItem  @relation(fields: [itemId], references: [id], onDelete: Restrict)
+
+  @@index([itemId])
+  @@index([organizationId])
+  @@map("payroll_adjustments")
+}
+
+model PayrollApproval {
+  id             String                @id @default(uuid(7)) @db.Uuid
+  organizationId String                @map("organization_id") @db.Uuid
+  runId          String                @map("run_id") @db.Uuid
+  action         PayrollApprovalAction
+  performedById  String                @map("performed_by_id") @db.Uuid
+  reason         String?
+  createdAt      DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  run          PayrollRun   @relation(fields: [runId], references: [id], onDelete: Restrict)
+
+  @@index([runId])
+  @@index([organizationId])
+  @@map("payroll_approvals")
 }
