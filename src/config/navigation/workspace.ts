@@ -7,6 +7,7 @@ import {
   LayoutDashboard,
   SettingsIcon,
   UsersIcon,
+  WalletIcon,
 } from "lucide-react";
 
 import type { NavSection } from "@/components/navigation/types";
@@ -64,6 +65,12 @@ export const workspaceNavigation: readonly NavSection[] = [
         segment: "compensation",
         icon: BanknoteIcon,
         permission: ORGANIZATION_PERMISSIONS.COMPENSATION_VIEW,
+      },
+      {
+        title: "Payroll",
+        segment: "payroll",
+        icon: WalletIcon,
+        permission: ORGANIZATION_PERMISSIONS.PAYROLL_VIEW,
       },
     ],
   },
