@@ -219,6 +219,36 @@ describe("permissions over HTTP", () => {
     expect(created.status).toBe(201);
   });
 
+  it("guards payroll reads, writes and the export", async () => {
+    const send = { method: "POST", headers: { "content-type": "application/json", origin: E2E_ORIGIN } };
+    const runs = `/api/workspaces/${orgA.slug}/payroll/runs`;
+    const body = JSON.stringify({ year: 2026, month: 11 });
+    expect((await api(`${runs}/${orgA.slug}/export`)).status).toBe(401);
+
+    const staff = await session(accounts.staffA);
+    expect((await api(runs, { cookie: staff.cookie })).status).toBe(403);
+    expect((await api(runs, { ...send, body, cookie: staff.cookie })).status).toBe(403);
+
+    const { cookie } = await session(accounts.adminA);
+    expect((await api(`/api/workspaces/${orgB.slug}/payroll/runs`, { cookie })).status).toBe(404);
+    expect((await api(runs, { ...send, body, cookie })).status).toBe(409); // no pay rules yet
+    const rules = {
+      overtimeMultiplier: "1.5",
+      monthlyShortfallPolicy: "PAY_FULL",
+      approvedLeavePaid: "yes",
+      prorateFixedComponents: "yes",
+    };
+    const settings = `/api/workspaces/${orgA.slug}/payroll/settings`;
+    expect(
+      (await api(settings, { ...send, method: "PUT", body: JSON.stringify(rules), cookie })).status,
+    ).toBe(200);
+    const created = await api(runs, { ...send, body, cookie });
+    expect(created.status).toBe(201);
+    const { data } = (await created.json()) as { data: { id: string } };
+    expect((await api(`${runs}/${data.id}`, { cookie })).status).toBe(200);
+    expect((await api(`${runs}/${data.id}/export`, { cookie })).status).toBe(409); // not approved
+  });
+
   it("returns field-level validation errors without internals", async () => {
     const { cookie } = await session(accounts.superAdmin);
     const response = await api("/api/platform/organizations", {
