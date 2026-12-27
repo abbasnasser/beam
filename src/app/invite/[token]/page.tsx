@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { Suspense } from "react";
 
 import { PageContainer } from "@/components/layout/page-container";
 import { PageHeader } from "@/components/layout/page-header";
+import { LoadingState } from "@/components/shared/loading-state";
 import { appConfig } from "@/config/app";
 import { PASSWORD_POLICY } from "@/lib/auth/constants";
 import { getCurrentUser } from "@/lib/auth/session";
@@ -21,7 +23,15 @@ const MESSAGES: Record<string, string> = {
   expired: "This invitation has expired. Ask your administrator for a new one.",
 };
 
-export default async function InvitationPage({ params }: PageProps<"/invite/[token]">) {
+export default function InvitationPage({ params }: PageProps<"/invite/[token]">) {
+  return (
+    <Suspense fallback={<LoadingState label="Opening your invitation" />}>
+      <Invitation params={params} />
+    </Suspense>
+  );
+}
+
+async function Invitation({ params }: Pick<PageProps<"/invite/[token]">, "params">) {
   const { token } = await params;
   const invitation = await inspectInvitation(getDb(), token);
 

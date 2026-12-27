@@ -2,8 +2,8 @@
 
 Source of truth: `prisma/schema.prisma` and the migration
 `prisma/migrations/20261213100000_phase1_identity_tenancy_rbac`. This phase
-covers identity, tenancy, RBAC and audit only. Workforce, scheduling,
-attendance and payroll tables come in later phases.
+covers identity, tenancy, RBAC and audit, plus a summary of the payroll tables.
+Workforce, scheduling and attendance tables are documented in the schema file.
 
 ## Conventions
 
@@ -135,6 +135,14 @@ Append-only record of security-relevant actions (`organization.provisioned`,
 - A trigger rejects `UPDATE` and `DELETE`, except the automatic
   `ON DELETE SET NULL` of `actor_user_id`.
 - Metadata must never contain secrets or passwords.
+
+### Payroll (`payroll_*`)
+
+`payroll_settings` (one per organization), `payroll_runs` (unique per organization, year and
+month), `payroll_items` (one employee in a run), `payroll_lines` (calculated amounts),
+`payroll_adjustments` (manual amounts) and `payroll_approvals` (history). Triggers reject any
+insert, update or delete on the items, lines and adjustments of an `APPROVED` run, and any
+change to the run itself. Rules: [PAYROLL.md](../modules/PAYROLL.md).
 
 ## Deletion and retention policy
 
