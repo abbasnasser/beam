@@ -12,9 +12,9 @@ It has two environments:
 - **Organization workspace** (`/workspace/<slug>`): run by each organization's
   administrators for their own people and settings.
 
-> **Status:** Phase 1 done: identity, multi-tenancy, RBAC, organization
-> provisioning, audit log, login and the admin shells. Attendance, scheduling
-> and payroll are not built yet. See [the roadmap](docs/architecture/IMPLEMENTATION_ROADMAP.md).
+> **Status:** identity, multi-tenancy, organization provisioning, workforce,
+> compensation, scheduling, attendance review and payroll runs are built. Employee
+> payslips, reporting and billing are not. See [the roadmap](docs/architecture/IMPLEMENTATION_ROADMAP.md).
 
 ## Technology stack
 
@@ -128,4 +128,5 @@ development database and never reset data; every test uses unique names.
 - [Technology stack](docs/architecture/TECH_STACK.md)
 - [Implementation roadmap](docs/architecture/IMPLEMENTATION_ROADMAP.md)
 - [Architecture decisions](docs/decisions)
+- [Payroll rules and workflow](docs/modules/PAYROLL.md)
 - [Domain modules](src/modules/README.md)
