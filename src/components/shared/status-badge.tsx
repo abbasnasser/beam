@@ -11,6 +11,10 @@ interface Tone {
 const TONES: Record<string, Tone> = {
   ACTIVE: { className: "bg-success/12 text-success", icon: CheckCircle2 },
   PENDING: { className: "bg-muted text-muted-foreground", icon: Clock },
+  DRAFT: { className: "bg-muted text-muted-foreground", icon: Clock },
+  PENDING_APPROVAL: { className: "bg-info/12 text-info", icon: Clock },
+  APPROVED: { className: "bg-success/12 text-success", icon: CheckCircle2 },
+  RETURNED: { className: "bg-warning/12 text-warning", icon: PauseCircle },
   INVITED: { className: "bg-info/12 text-info", icon: Clock },
   SUSPENDED: { className: "bg-warning/12 text-warning", icon: PauseCircle },
   DEACTIVATED: { className: "bg-muted text-muted-foreground", icon: XCircle },
